@@ -1510,3 +1510,24 @@ def test_persistence_can_be_switched_off():
     again = Sim(local(2026, 11, 25, 2, 0), persist_arming=False).start(previous=saved_state(sim))
     assert again.state == cs.IDLE
     assert again.kinds() == ["restart_disarmed"]
+
+
+def test_guest_plug_on_still_checks_device_safety_prerequisites():
+    """Codex P1 on #1269: a guest's manual plug-on must not bypass the
+    power-on-behavior / telemetry prerequisites that brew-now enforces."""
+    sim = armed_evening()
+    sim.guests(True)
+    sim.core.on_power_on_behavior(None, sim.now)  # soft issue: stays armed
+    sim._process()
+    assert sim.state == cs.ARMED
+    sim.plug("on")
+    assert sim.core.brew is None
+    assert sim.plug_commands[-1] == "off"
+    msg = [n for n in sim.notifications if n["kind"] == "manual_shutoff"][-1]["message"]
+    assert "power-on behavior unknown" in msg
+    # Known-bad power-on behavior and stale telemetry are refused too.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.core.on_power_on_behavior("previous", sim.now)
+    sim._process()
+    sim.plug("on")
+    assert sim.core.brew is None and sim.plug_commands[-1] == "off"

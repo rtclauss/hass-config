@@ -1211,17 +1211,24 @@ class CoffeeCore:
             and self.home is True
             and not self.vacation
         )
+        # Device safety prerequisites apply to every brew, however it starts
+        # (Codex P1 on #1269): power-on behavior must be known OFF, telemetry
+        # fresh, power sensor available. The plug is on by definition here, so
+        # the "plug already on" check of _brew_blocker does not apply.
+        issues = self.station_issues(now)
         # Guest mode: guests may switch the coffee maker on any time (plug
         # button, Home, dashboard); it runs as a fully supervised brew.
-        if allowed_state and (owner_policy or self.guests):
+        if allowed_state and (owner_policy or self.guests) and not issues:
             source = "manual plug activation (guest mode)" if self.guests else "manual plug activation"
             self._log(f"{source}: supervising as a manual brew", "WARNING")
             self._start_brew(source, now, automatic=False, plug_already_on=True, guest=self.guests)
             return
         self.request_shutdown("unexpected manual activation", now)
+        why = (f" because the station is not ready: {'; '.join(issues)}"
+               if issues and (owner_policy or self.guests) else " for safety")
         self._notify("manual_shutoff", "Coffee maker switched off",
-                     "The coffee maker plug was switched on outside the coffee station and was switched "
-                     "off for safety.", tag=TAG_FAULT, level="time-sensitive")
+                     f"The coffee maker plug was switched on outside the coffee station and was switched "
+                     f"off{why}.", tag=TAG_FAULT, level="time-sensitive")
 
     def on_power(self, watts: float | None, now: datetime) -> None:
         now = _utc(now)
