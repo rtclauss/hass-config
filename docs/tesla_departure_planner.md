@@ -32,6 +32,11 @@ The planner sets the Tesla charge limit and scheduled departure behavior based o
 4. Excludes any candidate closer than `input_number.tesla_local_trip_threshold_mi` (adjustable on the dashboard; recommended 10 mi) — a nearby errand is never treated as a "trip" worth preconditioning for.
 5. Of what's left ("qualifying" candidates), the **soonest** one drives departure timing/preconditioning (`entry`, `start_time`, `duration_min`), and the **furthest** one drives the charge limit (`distance_mi`, `furthest_entry`). If your day has a nearby dentist visit at 10am and a 100 mi loan closing at 1pm, the car preconditions for the 10am departure but charges to whatever the 100 mi trip needs.
 
+Best-effort calendar and routing actions can occasionally leave their result
+variable empty. The trigger-based sensor normalizes its final plan once into a
+mapping and falls back to an inactive empty plan, so an empty response cannot
+make `binary_sensor.upcoming_trip_charging` temporarily unavailable.
+
 This replaced an older design that read each calendar entity's own single "current event" attribute (`state_attr(calendar, 'start_time'/'message')`). HA calendar entities only ever expose *one* such event, and while a same-day **all-day** event is active (for example a recurring "Replace Contacts" reminder) it pins that attribute for the entire day — so a real timed event later that day (a 10am dentist appointment) was invisible to the planner. All-day events are now excluded from candidacy outright, and the full event list is enumerated instead of trusting that single pinned attribute.
 
 The planner now normalizes Waze duration with Home Assistant's `as_timedelta` helper where needed, so legacy numeric values still work.

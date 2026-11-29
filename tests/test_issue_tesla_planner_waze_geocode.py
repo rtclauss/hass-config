@@ -299,7 +299,47 @@ def test_trip_plan_json_still_carries_a_literal_eval_blocking_value() -> None:
     text = CAR_PATH.read_text(encoding="utf-8")
 
     assert "'all_day': false," in text
-    assert "(trip_plan_json | from_json)" in text
+    assert "trip_plan_json | default('', true)" in text
+    assert "from_json(default={})" in text
+
+
+def test_trip_plan_is_parsed_once_with_an_empty_response_fallback() -> None:
+    """An empty best-effort action result must not make the sensor unavailable."""
+    import json
+
+    from jinja2.nativetypes import NativeEnvironment
+
+    text = CAR_PATH.read_text(encoding="utf-8")
+    match = re.search(
+        r"          trip_plan: >-\n(.*?)\n    binary_sensor:\n"
+        r"      - name: upcoming_trip_charging",
+        text,
+        re.DOTALL,
+    )
+    assert match is not None, "could not locate the normalized trip plan variable"
+    template_source = "\n".join(
+        line[12:] if line.startswith(" " * 12) else line
+        for line in match.group(1).splitlines()
+    )
+
+    def from_json(value: object, default: object = None) -> object:
+        try:
+            return json.loads(str(value))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return default
+
+    environment = NativeEnvironment()
+    environment.filters["from_json"] = from_json
+    template = environment.from_string(template_source)
+
+    assert template.render(trip_plan_json="") == {}
+    assert template.render(trip_plan_json="not-json") == {}
+    assert template.render(trip_plan_json='{"active": true}') == {"active": True}
+    assert template.render(trip_plan_json={"active": True}) == {"active": True}
+
+    sensor_block = text[text.index("      - name: upcoming_trip_charging") :]
+    assert "trip_plan_json | from_json" not in sensor_block
+    assert sensor_block.count("trip_plan | default({}, true)") == 11
 
 
 def test_no_live_coordinates_in_public_files() -> None:
