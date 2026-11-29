@@ -178,7 +178,7 @@ DEFAULTS: dict[str, Any] = {
     "max_arming_s": 18 * 3600,
     "max_auto_brews": 1,
     "idle_threshold_w": 5.0,
-    "startup_timeout_s": 90,
+    "startup_timeout_s": 120,
     "heating_confirm_s": 10,
     "completion_debounce_s": 30,
     "drainage_s": 150,
@@ -226,7 +226,7 @@ class CoffeeConfig:
     completion_threshold_w: float = 5.0
     idle_threshold_w: float = 5.0
     keep_warm_s: float = 0.0
-    startup_timeout_s: float = 90
+    startup_timeout_s: float = 120
     heating_confirm_s: float = 10
     completion_debounce_s: float = 30
     drainage_s: float = 150

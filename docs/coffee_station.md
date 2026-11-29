@@ -61,7 +61,7 @@ stateDiagram-v2
     waiting_for_wakeup --> starting: vacant 5 min, rechecks pass
     armed --> starting: hold ON (brew now)
     starting --> brewing: power ≥ 500 W for 10 s
-    starting --> fault: no heating in 90 s
+    starting --> fault: no heating in 120 s
     brewing --> draining: power < completion threshold for 30 s (plug off)
     brewing --> fault: short brew / max runtime / stale telemetry / plug unavailable
     draining --> ready: 150 s drainage AND plug confirmed off
@@ -206,7 +206,7 @@ outside the repo in `~/coffee-calibration/`.
 | --- | --- | --- |
 | Heating power | 1368-1372 W, 11.48 A at ~119.4 V | `heating_threshold_w` 500 (wide margin) |
 | Heating time | ~6 min | `typical_heating_s` 300, `short_brew_s` 90 |
-| **Eve power report cadence** | **every ~60 s**, even for a 1370 W -> 0 W drop | `startup_timeout_s` **90** (was 30), `telemetry_stale_s` **150** (was 120) |
+| **Eve power report cadence** | **every ~60 s**, even for a 1370 W -> 0 W drop | `startup_timeout_s` **120** (was 30; the first report arrived ~77 s after switch-on in the second brew), `telemetry_stale_s` **150** (was 120) |
 | Eve energy report cadence | every ~30 s, in 10 Wh steps | - |
 | Basket drip after the element stops | ~2-3 min | `drainage_s` **150** (was 90) |
 
@@ -261,7 +261,7 @@ still applies to a guest's brew:
 - a latched fault and an unavailable plug still block
 - power-on behavior must still be OFF
 - telemetry must be fresh
-- heating must be confirmed within the start check (90 s)
+- heating must be confirmed within the start check (120 s)
 - the 12-minute limit, confirmed shutdown, the stuck-relay check, and the
   AppDaemon-independent YAML stop path and watchdog all still apply.
 
@@ -299,7 +299,7 @@ still applies to a guest's brew:
 | Heating threshold | 500 W | 500 W |
 | Completion threshold | 5 W | 150 W (plate cycling counts as "not heating") |
 | Idle threshold (shutdown confirmed, pre-brew) | 5 W | 5 W |
-| Startup confirmation timeout | 90 s | 90 s |
+| Startup confirmation timeout | 120 s | 120 s |
 | Minimum confirmed heating | 10 s | 10 s |
 | Completion debounce | 30 s | 30 s |
 | Drainage after heating | 150 s | 150 s |

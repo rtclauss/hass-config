@@ -1628,7 +1628,7 @@ def test_production_defaults_survive_the_eve_60s_power_cadence():
     arrive ~55 s after switch-on, and the drop to 0 W ~60 s after the element
     stops. With the old 30 s start check this faulted twice that morning."""
     defaults = cs.CoffeeConfig.from_args({})
-    assert defaults.startup_timeout_s == 90
+    assert defaults.startup_timeout_s == 120
     assert defaults.drainage_s == 150
     assert defaults.telemetry_stale_s == 150
     sim = Sim(local(2026, 11, 29, 8, 0), startup_timeout_s=defaults.startup_timeout_s,
