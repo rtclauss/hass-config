@@ -178,7 +178,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `garage_door_reminder` | Close forgotten garage door | single | Warn everyone when the garage door is opened late at night (after 23:30) so a forgotten open door gets closed. |
 | `tesla_short_polling_startup` | Tesla set polling time short on startup | single | When HA starts up, adjust the polling interval down if the charger is connected or the car is driving |
 | `tesla_long_polling_idle_unplugged` | Tesla set polling time long when idle and unplugged | restart | Adjust the polling interval up to the configured value when the car is parked and the charger is disconnected |
-| `tire_rotation` | Tire Rotations | single | We adjust the Polling Interval up to the configured value when we are parked if the charger is not connected |
+| `tire_rotation` | Tire Rotations | queued | Push once when the Tesla tires are due for rotation, counted from the last recorded rotation or replacement; record a service from the push or the input button, and clear the notification silently once it is recorded. |
 
 ### Scripts
 
