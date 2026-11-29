@@ -1,0 +1,82 @@
+# Shared handlers for notification buttons that act on a device.
+#
+# docs/notification_policy.md: buttons either open the relevant status (`URI`)
+# or run a handled command. These commands only move a device toward its safe
+# state (close, lock, shut off). None of them opens, unlocks, disarms, or
+# restores water: those stay one deliberate tap away in the device dialog the
+# notification links to, never on a lock-screen button.
+#
+# Any notification may offer these buttons:
+#
+#   NOTIFY_CLOSE_GARAGE      cover.garage_door          close
+#   NOTIFY_LOCK_FRONT_DOOR   lock.front_door_lock       lock
+#   NOTIFY_SHUT_OFF_WATER    switch.basement_water_shutoff  off (water main closed)
+#
+# Each press is written to the logbook; success is not pushed back to the
+# phone. The device's own state, which the notification links to, confirms it.
+
+################################################################
+## Packages / Notification actions
+################################################################
+
+homeassistant:
+  customize:
+    package.node_anchors:
+      customize: &customize
+        package: "notification_actions"
+
+automation:
+  - id: notification_action_secure_controls
+    alias: notification_action_secure_controls
+    description: >-
+      Run the safe-direction device commands offered as notification buttons:
+      close the garage, lock the front door, or shut off the water main.
+    mode: queued
+    max: 10
+    trace:
+      stored_traces: 10
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: NOTIFY_CLOSE_GARAGE
+        id: close_garage
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: NOTIFY_LOCK_FRONT_DOOR
+        id: lock_front_door
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: NOTIFY_SHUT_OFF_WATER
+        id: shut_off_water
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: close_garage
+            sequence:
+              - action: cover.close_cover
+                target:
+                  entity_id: cover.garage_door
+          - conditions:
+              - condition: trigger
+                id: lock_front_door
+            sequence:
+              - action: lock.lock
+                target:
+                  entity_id: lock.front_door_lock
+          - conditions:
+              - condition: trigger
+                id: shut_off_water
+            sequence:
+              # switch on = water flowing; off = main valve closed.
+              - action: switch.turn_off
+                target:
+                  entity_id: switch.basement_water_shutoff
+      - action: logbook.log
+        continue_on_error: true
+        data:
+          name: Notification action
+          message: "{{ trigger.event.data.action }} pressed on a phone notification"

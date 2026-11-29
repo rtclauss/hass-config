@@ -552,6 +552,7 @@ automation:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/tesla-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/tesla-v2"
                   message: "{{ tesla_plan.summary }}"
 
   - id: tesla_departure_cancel_when_home_context_ends
@@ -840,6 +841,11 @@ automation:
             url: "/?more-info-entity-id=cover.garage_door"
             clickAction: "/?more-info-entity-id=cover.garage_door"
             actions:
+              - action: NOTIFY_CLOSE_GARAGE
+                title: Close garage
+                activationMode: background
+                authenticationRequired: false
+                destructive: false
               - action: URI
                 title: Garage controls
                 uri: "/?more-info-entity-id=cover.garage_door"

@@ -50,7 +50,8 @@ device can require a new action even when the total count stays the same.
   `litter_robot` reminders already cover the actual task.
 - Task notifications for leaks, alarms, sump high water, garage, batteries,
   offline devices, laundry, open-window rain risks, and salt have useful buttons
-  and tap destinations. Both `url` (Apple) and `clickAction` (Android) are supplied.
+  and tap destinations. Both `url` (Apple) and `clickAction` (Android) are
+  supplied; the routing contract below extends this to every push.
 - Buttons open the relevant controls/status rather than firing an unhandled
   event or pretending physical work has been completed. Existing task handlers
   such as delivery retrieval, salt purchase, and diffuser replacement stay intact.
@@ -60,6 +61,38 @@ device can require a new action even when the total count stays the same.
   Assistant notice, `blind_forensics_unattributed_open`, and never a phone push.
   A physical remote press can match that signature too, so check the logbook
   context before treating a notice as the culprit.
+
+## Routing contract (every push)
+
+The owner asked that every notification open either the relevant page or the
+relevant device/entity, and that many be actionable (2026-11-29).
+
+- Every phone push sets `url` (Apple) and `clickAction` (Android) to the same
+  Home Assistant path: an entity's more-info (`/?more-info-entity-id=...`), a
+  device page (`/config/devices/device/{{ device_id(...) }}`), a dashboard view,
+  or an app page (`/hassio/ingress/...`, `/hassio/addon/<slug>/info`). This includes
+  routine reports and Live Activities. Conditional destinations open the first
+  control still in the wrong state (goodnight and departure integrity).
+- Buttons either open status (`action: URI`, a Home Assistant path) or run an
+  action that a `mobile_app_notification_action` handler exists for. At most three.
+- `packages/notification_actions.yaml` owns the shared device commands:
+  `NOTIFY_CLOSE_GARAGE`, `NOTIFY_LOCK_FRONT_DOOR`, and `NOTIFY_SHUT_OFF_WATER`.
+  They only move a device toward its safe state. Opening, unlocking, disarming,
+  and restoring water are never lock-screen buttons; the notification links to
+  that dialog instead. Leak alerts offer Shut off water; the garage reminder
+  offers Close garage; goodnight and departure integrity offer Lock front door
+  and Close garage; an unsecured guest-visit end offers Shut off water.
+- Decline buttons whose effect is "do nothing" (`IGNORE_GARAGE`, `DISABLE_GUEST`)
+  need no handler; the test lists them explicitly.
+- Recoveries for the water-meter reader and presence tracker now replace their
+  problem alert silently (same tag, iOS `passive`, Android `alert_once`), like leaks.
+- The TV mirror (`notify.lg_webos_tv_*`) has no tap target and is exempt.
+
+`tests/test_actionable_notifications.py` enforces this over every package,
+including synthetic renders of the private templates. It renders conditional
+destinations with all states unknown so every branch must still be a Home
+Assistant path. AppDaemon pushes (coffee station, vacuum stall monitor, RTL-SDR
+watchdog, host reboot) set the same fields in code.
 
 The [audit](notification_audit.md) classifies the remaining sources and records
 runtime gaps, current task relevance, and follow-up work. Navigation uses the

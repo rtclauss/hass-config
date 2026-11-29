@@ -523,6 +523,9 @@ automation:
                 data:
                   title: "PARASOLL"
                   message: "Reconfiguring {{ _name }}…"
+                  data:
+                    url: &parasoll_device_url "{{ ('/config/devices/device/' ~ device_id(parasoll_identify_btn)) if parasoll_identify_btn | trim != '' else '/hassio/ingress/45df7312_zigbee2mqtt' }}"
+                    clickAction: *parasoll_device_url
 
           - action: mqtt.publish
             data:
@@ -613,3 +616,6 @@ automation:
                     {% else %}
                       ⏳ {{ _name }} — configure queued (sleepy; settings apply on next wakeup)
                     {% endif %}
+                  data:
+                    url: *parasoll_device_url
+                    clickAction: *parasoll_device_url

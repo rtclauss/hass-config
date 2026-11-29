@@ -683,7 +683,8 @@ class VacuumStallMonitor(hass.Hass):
         latest_png = self.storage_root / "latest.png"
         image_url = media_url_for(latest_png)
         room_phrase = sample.room_name or "an unknown room"
-        data: dict[str, Any] = {"url": self.dashboard_url}
+        # url is the Apple tap target, clickAction the Android one.
+        data: dict[str, Any] = {"url": self.dashboard_url, "clickAction": self.dashboard_url}
         if image_url and latest_png.exists():
             data["image"] = image_url
 

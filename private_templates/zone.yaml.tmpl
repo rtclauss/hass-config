@@ -386,6 +386,9 @@ automation:
       - action: notify.all
         data:
           message: "Welcome Home"
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/home"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/home"
 
   - id: turn_on_lights_at_night_when_i_get_home
     alias: turn_on_lights_at_night_when_i_get_home
@@ -461,6 +464,7 @@ automation:
         data:
           data:
             url: "/@@PRIVATE:owner_dashboard_slug@@-new-mushroom/owner-suite"
+            clickAction: "/@@PRIVATE:owner_dashboard_slug@@-new-mushroom/owner-suite"
           message: "Bedroom Prep Activated"
 
   # Use Ecobee Vacation mode now.
@@ -529,6 +533,7 @@ automation:
         data:
           data:
             url: "/@@PRIVATE:owner_dashboard_slug@@-new-mushroom/climate"
+            clickAction: "/@@PRIVATE:owner_dashboard_slug@@-new-mushroom/climate"
           message: >-
             Turn off HVAC Away Mode. You {{trigger.event}} {{trigger.zone}} in direction {{ states('sensor.@@PRIVATE:presence_person_slug@@_direction') }}. Setting Ecobee Home.
 
@@ -634,6 +639,14 @@ automation:
                   title: "Presence tracker needs attention"
                   message: >-
                     {{ state_attr('binary_sensor.presence_tracker_problem', 'reason') }}.
+                  data:
+                    tag: presence-tracker-problem
+                    url: "/?more-info-entity-id=binary_sensor.presence_tracker_problem"
+                    clickAction: "/?more-info-entity-id=binary_sensor.presence_tracker_problem"
+                    actions:
+                      - action: URI
+                        title: Tracker status
+                        uri: "/?more-info-entity-id=sensor.bayesian_@@PRIVATE:presence_person_slug@@_home_tracker_status"
           - conditions:
               - condition: trigger
                 id: recovered
@@ -645,6 +658,14 @@ automation:
                 data:
                   title: "Presence tracker recovered"
                   message: "Presence sensor and tracker agree again."
+                  # Recovery silently replaces the problem alert (same tag).
+                  data:
+                    tag: presence-tracker-problem
+                    url: "/?more-info-entity-id=binary_sensor.presence_tracker_problem"
+                    clickAction: "/?more-info-entity-id=binary_sensor.presence_tracker_problem"
+                    alert_once: true
+                    push:
+                      interruption-level: passive
 
   - id: update_trip_origin
     alias: update_trip_origin
@@ -1362,6 +1383,29 @@ script:
                 Departure integrity found exceptions{% if reason is defined and reason | string | trim %} ({{ reason }}){% endif %}:
 
                 {{ departure_integrity_issues }}
+              data:
+                tag: departure-integrity
+                # Tap opens the first entry control still in the wrong state.
+                url: &departure_url >-
+                  {%- if states('lock.front_door_lock') != 'locked' -%}/?more-info-entity-id=lock.front_door_lock
+                  {%- elif states('cover.garage_door') != 'closed' -%}/?more-info-entity-id=cover.garage_door
+                  {%- elif is_state('binary_sensor.any_egress_open', 'on') -%}/?more-info-entity-id=binary_sensor.any_egress_open
+                  {%- else -%}/@@PRIVATE:owner_person_slug@@-new-mushroom/house{%- endif -%}
+                clickAction: *departure_url
+                actions:
+                  - action: NOTIFY_LOCK_FRONT_DOOR
+                    title: Lock front door
+                    activationMode: background
+                    authenticationRequired: false
+                    destructive: false
+                  - action: NOTIFY_CLOSE_GARAGE
+                    title: Close garage
+                    activationMode: background
+                    authenticationRequired: false
+                    destructive: false
+                  - action: URI
+                    title: House
+                    uri: "/@@PRIVATE:owner_person_slug@@-new-mushroom/house"
 
   contextual_arrival_transition:
     alias: contextual_arrival_transition
@@ -1485,6 +1529,7 @@ script:
           light_transition: "{{ tier_light_transition }}"
           extra_scene: "{{ tier_extra_scene }}"
           notify_message: "{{ tier_notify_message }}"
+          notify_url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/home"
           apply_climate: "{{ tier_apply_climate }}"
   # update_nest_eta:
   #   sequence:

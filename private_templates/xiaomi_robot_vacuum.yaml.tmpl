@@ -748,6 +748,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra vacuum-only run skipped: sweeping mode did not apply,
                 or guest mode changed during preparation.
@@ -854,6 +855,8 @@ script:
                     notification_icon: mdi:robot-vacuum
                     notification_icon_color: "#43A047"
                     progress_bar_color: "#43A047"
+                    url: "/?more-info-entity-id=vacuum.x40_ultra"
+                    clickAction: "/?more-info-entity-id=vacuum.x40_ultra"
             else:
               - action: @@PRIVATE:mobile_notify_service_02@@
                 data:
@@ -868,6 +871,8 @@ script:
                     notification_icon: mdi:robot-vacuum-alert
                     notification_icon_color: "#FB8C00"
                     progress_bar_color: "#FB8C00"
+                    url: "/?more-info-entity-id=vacuum.x40_ultra"
+                    clickAction: "/?more-info-entity-id=vacuum.x40_ultra"
           - action: input_boolean.turn_off
             target:
               entity_id: input_boolean.x40_ultra_orchestrated_run_active
@@ -876,6 +881,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra vacuum pass did not finish cleanly, so the mop was
                 skipped; it remains due and will retry on the next run.
@@ -897,6 +903,8 @@ script:
                 notification_icon: mdi:robot-vacuum-alert
                 notification_icon_color: "#FB8C00"
                 progress_bar_color: "#FB8C00"
+                url: "/?more-info-entity-id=vacuum.x40_ultra"
+                clickAction: "/?more-info-entity-id=vacuum.x40_ultra"
           - action: input_boolean.turn_off
             target:
               entity_id: input_boolean.x40_ultra_orchestrated_run_active
@@ -1052,6 +1060,7 @@ script:
                     data:
                       data:
                         url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                        clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                       message: >-
                         X40 Ultra mop pass did not finish cleanly; it will retry
                         on the next scheduled cleaning run.
@@ -1060,6 +1069,7 @@ script:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     X40 Ultra mop pass never started; it will retry on the next
                     scheduled cleaning run.
@@ -1068,6 +1078,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra could not switch to mop mode (CleanGenius or the mode
                 select was unavailable); mop deferred to the next run.
@@ -1176,6 +1187,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra queued clean dropped:
                 {{ 'it expired while waiting in the queue' if (request_expired | bool(false))
@@ -1219,6 +1231,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra deterministic clean skipped: the robot is already busy
                 with a manual or app-initiated run.
@@ -1521,6 +1534,7 @@ script:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     X40 Ultra room vacuum skipped: the sweeping mode did not
                     apply, or guest mode changed during preparation, so it
@@ -1545,6 +1559,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 X40 Ultra room vacuum skipped: the robot was already busy with
                 a manual or app-initiated run.
@@ -1667,6 +1682,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: "Room vacuum not started: {{ blocker }}."
           - stop: "Room vacuum blocked by the guest veto"
       - choose:
@@ -1692,6 +1708,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: "Room vacuum not started: no robot cleans '{{ room }}'."
 
   vacuum_manual_start:
@@ -1730,6 +1747,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: "Vacuum not started: {{ blocker }}."
           - stop: "Manual vacuum start blocked"
       - if:
@@ -1761,6 +1779,7 @@ script:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     Den vacuum not started: the den doors are not confirmed
                     closed.

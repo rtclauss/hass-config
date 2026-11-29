@@ -116,6 +116,9 @@ class restart_ha(hass.Hass):
                         minutes_down,
                     )
                 ),
+                # After the reboot, the system log explains what happened
+                # (url: Apple tap target, clickAction: Android).
+                data={"url": "/config/logs", "clickAction": "/config/logs"},
             )
         except Exception as err:  # noqa: BLE001
             self.log("pre-reboot notify failed: {}".format(err), level="WARNING")

@@ -133,6 +133,15 @@ automation:
                       data:
                         tag: "{{ notification_tag }}"
                         persistent: true
+                        url: "/?more-info-entity-id=sensor.z2m_lifecycle_issues"
+                        clickAction: "/?more-info-entity-id=sensor.z2m_lifecycle_issues"
+                        actions:
+                          - action: URI
+                            title: Zigbee2MQTT
+                            uri: "/hassio/ingress/45df7312_zigbee2mqtt"
+                          - action: URI
+                            title: Decommission
+                            uri: "/?more-info-entity-id=input_select.z2m_decommission_device"
 
   - id: handle_z2m_device_remove_response
     alias: handle_z2m_device_remove_response
@@ -186,6 +195,8 @@ automation:
                   data:
                     tag: z2m-device-remove
                     persistent: true
+                    url: "/config/devices/dashboard"
+                    clickAction: "/config/devices/dashboard"
               - delay:
                   seconds: 10
               - action: mqtt.publish
@@ -213,6 +224,8 @@ automation:
               data:
                 tag: z2m-device-remove
                 persistent: true
+                url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
 
   - id: reset_z2m_reboot_counter
     alias: reset_z2m_reboot_counter
@@ -427,6 +440,13 @@ automation:
                   data:
                     message: >-
                       Zigbee2MQTT OTA update(s) in progress ({{ states('sensor.z2m_ota_updates_in_progress') }} active). Estimated completion: {%- set eta = state_attr('sensor.z2m_ota_updates_in_progress', 'eta_minutes') | int(-1) -%}{%- if eta >= 0 -%} ~{{ eta }} minute(s){%- else -%} unknown{%- endif -%}. Re-checking in 10 minutes.
+                    data:
+                      url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                      clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                      actions:
+                        - action: URI
+                          title: Router health
+                          uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
                 - delay: "00:10:00"
           - if:
               - condition: numeric_state
@@ -437,6 +457,13 @@ automation:
                 data:
                   message: >-
                     Zigbee2MQTT OTA update(s) still in progress after waiting 6 hours. Skipping restart/shutdown to avoid interruption.
+                  data:
+                    url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    actions:
+                      - action: URI
+                        title: Router health
+                        uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
               - stop: OTA update still in progress
       - if:
           - condition: numeric_state
@@ -450,6 +477,13 @@ automation:
             data:
               message: >-
                 Z2M recovery attempt {{ states('counter.reboot_counter') }} of {{ max_restart_attempts }}. Reason: {{ issue_reason }}. Restarting Zigbee2MQTT.
+              data:
+                url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                actions:
+                  - action: URI
+                    title: Router health
+                    uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
           - action: hassio.addon_restart
             continue_on_error: true
             data:
@@ -485,6 +519,13 @@ automation:
                 data:
                   message: >-
                     Zigbee2MQTT recovered after restart attempt {{ states('counter.reboot_counter') }}. Resetting recovery counter.
+                  data:
+                    url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    actions:
+                      - action: URI
+                        title: Router health
+                        uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
               - action: counter.reset
                 target:
                   entity_id: counter.reboot_counter
@@ -506,6 +547,13 @@ automation:
               title: Z2M Recovery Escalation
               message: >-
                 Z2M is still unhealthy after {{ states('counter.reboot_counter') }} restart attempts. Restarting EMQX, then Zigbee2MQTT, before host shutdown.
+              data:
+                url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                actions:
+                  - action: URI
+                    title: Router health
+                    uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
           - action: hassio.addon_restart
             continue_on_error: true
             data:
@@ -547,6 +595,13 @@ automation:
                 data:
                   message: >-
                     Z2M recovered after EMQX + Z2M restart escalation. Resetting recovery counter.
+                  data:
+                    url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                    actions:
+                      - action: URI
+                        title: Router health
+                        uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
               - action: counter.reset
                 target:
                   entity_id: counter.reboot_counter
@@ -557,9 +612,14 @@ automation:
               message: >-
                 {{ states('sensor.z2m_failing') }} of {{ states('sensor.z2m_router_total') }} Zigbee routers are offline ({{ states('sensor.z2m_router_offline_pct') }}%, threshold {{ states('input_number.z2m_router_offline_threshold_pct') }}%). Zigbee2MQTT running: {{ states('binary_sensor.zigbee2mqtt_running') }}. We've rebooted Z2M {{ states('counter.reboot_counter') }} times. Restarting host.
               data:
+                url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
                 actions:
+                  # Resets counter.reboot_counter only; it does not cancel the
+                  # host restart (audit finding: the old "Z2M failed" title
+                  # suggested otherwise).
                   - action: "REBOOT_Z2M_COUNTER"
-                    title: Z2M failed
+                    title: Reset recovery counter
                     activationMode: background
                     authenticationRequired: false
                     destructive: false
@@ -581,6 +641,13 @@ automation:
                       data:
                         message: >-
                           Zigbee2MQTT OTA update(s) started while recovery was running ({{ states('sensor.z2m_ota_updates_in_progress') }} active). Estimated completion: {%- set eta = state_attr('sensor.z2m_ota_updates_in_progress', 'eta_minutes') | int(-1) -%}{%- if eta >= 0 -%} ~{{ eta }} minute(s){%- else -%} unknown{%- endif -%}. Re-checking in 10 minutes.
+                        data:
+                          url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                          clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                          actions:
+                            - action: URI
+                              title: Router health
+                              uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
                     - delay: "00:10:00"
               - if:
                   - condition: numeric_state
@@ -591,6 +658,13 @@ automation:
                     data:
                       message: >-
                         Zigbee2MQTT OTA update(s) still in progress after waiting 6 hours. Skipping host shutdown.
+                      data:
+                        url: "/hassio/ingress/45df7312_zigbee2mqtt"
+                        clickAction: "/hassio/ingress/45df7312_zigbee2mqtt"
+                        actions:
+                          - action: URI
+                            title: Router health
+                            uri: "/?more-info-entity-id=binary_sensor.z2m_failing"
                   - stop: OTA update still in progress
           - delay:
               minutes: 2

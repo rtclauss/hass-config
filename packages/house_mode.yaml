@@ -98,6 +98,11 @@ script:
       notify_message:
         description: Optional notify.all message for the transition.
         example: Welcome home
+      notify_url:
+        description: >-
+          Page or entity the notify_message opens when tapped. Defaults to the
+          house mode.
+        example: /?more-info-entity-id=climate.my_ecobee
       guest_mode:
         description: Explicit guest override state. Defaults to input_boolean.guest_mode.
         example: "on"
@@ -345,6 +350,11 @@ script:
             action: notify.all
             data:
               message: "{{ notify_message }}"
+              data:
+                url: &house_transition_url >-
+                  {{ notify_url if notify_url is defined and notify_url | string | trim != ''
+                     else '/?more-info-entity-id=input_select.house_mode' }}
+                clickAction: *house_transition_url
 
   goodnight_integrity:
     alias: goodnight_integrity
@@ -589,3 +599,23 @@ script:
                 Goodnight integrity found exceptions{% if reason is defined and reason | string | trim %} ({{ reason }}){% endif %}:
 
                 {{ goodnight_integrity_issues }}
+              data:
+                tag: goodnight-integrity
+                # Tap opens the first control still in the wrong state.
+                url: &goodnight_url >-
+                  /?more-info-entity-id={%- if states('lock.front_door_lock') != 'locked' -%}lock.front_door_lock
+                  {%- elif states('cover.garage_door') not in ['closed', 'closing'] -%}cover.garage_door
+                  {%- elif states('cover.owner_suite_blinds_ha') not in ['closed', 'closing'] -%}cover.owner_suite_blinds_ha
+                  {%- else -%}climate.my_ecobee{%- endif -%}
+                clickAction: *goodnight_url
+                actions:
+                  - action: NOTIFY_LOCK_FRONT_DOOR
+                    title: Lock front door
+                    activationMode: background
+                    authenticationRequired: false
+                    destructive: false
+                  - action: NOTIFY_CLOSE_GARAGE
+                    title: Close garage
+                    activationMode: background
+                    authenticationRequired: false
+                    destructive: false

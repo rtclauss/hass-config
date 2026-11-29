@@ -132,6 +132,14 @@ automation:
               - action: notify.all
                 data:
                   message: Turning off Christmas Tree.
+                  data:
+                    # The tree is seasonal and often unregistered: open whichever
+                    # of its entities Home Assistant reports, else the power script.
+                    url: &christmas_tree_url >-
+                      /?more-info-entity-id={{ 'switch.christmas_tree' if has_value('switch.christmas_tree')
+                         else 'light.christmas_lights' if has_value('light.christmas_lights')
+                         else 'script.set_christmas_tree_power' }}
+                    clickAction: *christmas_tree_url
 
   - id: reset_after_holiday
     alias: reset_after_holiday
@@ -198,6 +206,9 @@ automation:
                 data:
                   title: Holiday lighting
                   message: "{{ state_attr('sensor.active_outdoor_holiday', 'notification_message') }}"
+                  data:
+                    url: "/?more-info-entity-id=sensor.active_outdoor_holiday"
+                    clickAction: "/?more-info-entity-id=sensor.active_outdoor_holiday"
       - choose:
           - conditions:
               - condition: trigger
@@ -212,6 +223,9 @@ automation:
               - action: notify.all
                 data:
                   message: Turning on Christmas Tree.
+                  data:
+                    url: *christmas_tree_url
+                    clickAction: *christmas_tree_url
       - action: script.apply_outdoor_holiday_scene
         data:
           holiday_key: "{{ states('sensor.active_outdoor_holiday') | trim }}"

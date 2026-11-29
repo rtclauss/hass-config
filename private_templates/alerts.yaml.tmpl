@@ -134,6 +134,13 @@ automation:
                     url: "/?more-info-entity-id=switch.basement_water_shutoff"
                     clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
                     actions:
+                      # Closes the water main (packages/notification_actions.yaml).
+                      # Restoring water stays a deliberate tap in the valve dialog.
+                      - action: NOTIFY_SHUT_OFF_WATER
+                        title: Shut off water
+                        activationMode: background
+                        authenticationRequired: false
+                        destructive: true
                       - action: URI
                         title: Water controls
                         uri: "/?more-info-entity-id=switch.basement_water_shutoff"
@@ -159,6 +166,8 @@ automation:
                   # tag) so the record stays visible without a new interruption.
                   data:
                     tag: "wet-floor-{{ trigger.from_state.entity_id }}"
+                    url: "/?more-info-entity-id={{ trigger.from_state.entity_id }}"
+                    clickAction: "/?more-info-entity-id={{ trigger.from_state.entity_id }}"
                     alert_once: true
                     push:
                       interruption-level: passive
@@ -315,6 +324,15 @@ automation:
             # /api/camera_proxy/<padded-id>, which 404s.
             entity_id: >-
               {{ 'camera.tikiroomcamera'
+                 if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
+                 else 'camera.livingroomcamera' }}
+            # Tap opens the live camera the snapshot came from.
+            url: >-
+              /?more-info-entity-id={{ 'camera.tikiroomcamera'
+                 if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
+                 else 'camera.livingroomcamera' }}
+            clickAction: >-
+              /?more-info-entity-id={{ 'camera.tikiroomcamera'
                  if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
                  else 'camera.livingroomcamera' }}
 

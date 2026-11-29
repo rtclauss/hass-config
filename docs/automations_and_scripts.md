@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **254 automations** and **166 scripts** across 51 files.
+Totals: **255 automations** and **166 scripts** across 52 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -53,6 +53,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 - [`packages/mail_packages.yaml`](#packagesmail_packagesyaml)
 - [`private_templates/media_player.yaml.tmpl`](#private_templatesmedia_playeryamltmpl)
 - [`packages/mouse_trap.yaml`](#packagesmouse_trapyaml)
+- [`packages/notification_actions.yaml`](#packagesnotification_actionsyaml)
 - [`packages/octoprint.yaml`](#packagesoctoprintyaml)
 - [`packages/parasoll_fix.yaml`](#packagesparasoll_fixyaml)
 - [`private_templates/plants.yaml.tmpl`](#private_templatesplantsyamltmpl)
@@ -589,6 +590,15 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | --- | --- | --- | --- |
 | `mouse_bucket_notify_and_count_on_catch` | Mouse Bucket — Notify and count on catch | single | When the mouse bucket door sensor opens (closed→open), increment the mice caught counter and send a notification with the running total. |
 | `mouse_bucket_reset_counter_from_notification` | Mouse Bucket — Reset counter from notification | single | Reset the mice caught counter to zero when the "Reset to zero" action is chosen on the catch notification. |
+
+
+## `packages/notification_actions.yaml`
+
+### Automations
+
+| ID | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `notification_action_secure_controls` | notification_action_secure_controls | queued | Run the safe-direction device commands offered as notification buttons: close the garage, lock the front door, or shut off the water main. |
 
 
 ## `packages/octoprint.yaml`
