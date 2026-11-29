@@ -152,6 +152,30 @@ OFF is pressed, you leave home, vacation or trip mode turns on, the window or
 the 18 h limit expires, or the station becomes unavailable. A fault or any
 restart also clears it.
 
+## Guest mode
+
+The owner asked on 2026-11-28 to "allow coffee maker to turn on anytime when
+guests are here". Guests count as present when `input_boolean.guest_mode` or
+`input_boolean.trip_guest_visit_active` is on (`guest_entities`). The rule is
+recorded in `docs/room_intent.yaml` under kitchen.
+
+| | Normal | Guests present |
+|---|---|---|
+| Plug switched on by hand (its button, Home, Eve app, dashboard) | Switched straight back off | **Runs as a supervised brew** |
+| Hold ON on the remote / **Brew now** on the dashboard | Only while armed | **Works without arming**, from idle, ready or cancelled |
+| Owner away, or vacation/trip mode on | Blocks brewing, and stops a brew in progress | Does **not** block or stop a guest's brew (house-sitter case) |
+| Automatic wake-up brew | Needs the owner's arming and uses the owner's bed | **Unchanged.** Guests never trigger it. |
+| "Coffee is ready" notification | Active | Passive (the pot is the guest's) |
+
+Guest mode relaxes **only** who may start a brew. Every device and safety rule
+still applies to a guest's brew:
+- a latched fault and an unavailable plug still block
+- power-on behavior must still be OFF
+- telemetry must be fresh
+- heating must be confirmed within 30 s
+- the 12-minute limit, confirmed shutdown, the stuck-relay check, and the
+  AppDaemon-independent YAML stop path and watchdog all still apply.
+
 ## RODRET button mapping
 
 | Button | Z2M action | Behavior |
@@ -237,7 +261,7 @@ going unavailable, and manual plug activation.
 | Requirement | Implementation |
 | --- | --- |
 | Power-on behavior OFF | The app sets `select.coffee_maker_power_on_behavior` to `off` and refuses to arm until it reads `off`. (Live value at discovery: **`previous`**.) |
-| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins and never persisted. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). |
+| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins and never persisted. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). **Exception (owner request):** while guests are present, brew-now and a manual plug-on need no arming; see *Guest mode*. |
 | Home presence | Required to arm and re-checked before starting. Leaving home disarms and (by default) stops an active brew. |
 | Device availability + recent telemetry | Checked before arming and before starting; supervised while energized. |
 | No unattended retries | A failed or short brew latches a fault. Nothing retries a brew. |

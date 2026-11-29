@@ -329,6 +329,7 @@ class Brew:
     interruptions: int = 0
     drained: bool = False
     off_confirmed: bool = False
+    guest: bool = False
     _last_power: float | None = None
     _last_power_at: datetime | None = None
 
@@ -376,6 +377,7 @@ class CoffeeCore:
         self.vacancy_since: datetime | None = None
         self.home: bool | None = None
         self.vacation = False
+        self.guests = False
         self.power_on_behavior: str | None = None
         self.remote_available = True
         # Arming.
@@ -598,6 +600,7 @@ class CoffeeCore:
             self.vacancy_since = bed_since or now
         self.home = snapshot.get("home")
         self.vacation = bool(snapshot.get("vacation", False))
+        self.guests = bool(snapshot.get("guests", False))
         self.power_on_behavior = snapshot.get("power_on_behavior")
         self.remote_available = snapshot.get("remote_available", True)
         self.brews_since_descale = int(snapshot.get("brews_since_descale") or 0)
@@ -723,16 +726,21 @@ class CoffeeCore:
             self._notify("cancelled", "Coffee maker disarmed", f"Arming cancelled: {reason}.", level=level)
 
     def _request_brew_now(self, source: str, now: datetime) -> None:
-        if self.state not in ARMED_STATES:
-            if self.state in ACTIVE_STATES:
-                self.last_ignored = "brew already in progress"
-                return
+        if self.state in ACTIVE_STATES:
+            self.last_ignored = "brew already in progress"
+            return
+        # Guest mode: whoever presses brew-now is at the brewer, so no prior
+        # arming is needed (owner request 2026-11-28). Faults, unavailability
+        # and every brew supervision rule still apply.
+        guest_brew = self.guests and self.state in (IDLE, READY, CANCELLED)
+        if self.state not in ARMED_STATES and not guest_brew:
             return self._refuse("brew_refused",
                                 "Arm the coffee maker first (press ON) to confirm it is prepared.")
-        problem = self._brew_blocker(now)
+        problem = self._brew_blocker(now, guest=self.guests)
         if problem:
             return self._refuse("brew_refused", f"Not brewing: {problem}.")
-        self._start_brew(source, now, automatic=False)
+        self._start_brew(f"{source} (guest mode)" if guest_brew else source, now, automatic=False,
+                         guest=self.guests)
 
     def _request_stop(self, source: str, now: datetime) -> None:
         # Stop works in every state: always command the plug off, even when we
@@ -775,7 +783,10 @@ class CoffeeCore:
 
     # ---------------------------------------------------------------- brewing
 
-    def _brew_blocker(self, now: datetime) -> str | None:
+    def _brew_blocker(self, now: datetime, *, guest: bool = False) -> str | None:
+        """Why a brew may not start now. ``guest`` relaxes only the owner-presence
+        and vacation/trip checks (guests may be house-sitting); every device and
+        safety check still applies."""
         issues = self.station_issues(now)
         if issues:
             return "; ".join(issues)
@@ -787,17 +798,18 @@ class CoffeeCore:
             return "the plug is already on"
         if self.power is not None and self.power > self.cfg.idle_threshold_w:
             return f"the plug already draws {self.power:.0f} W"
-        if self.home is not True:
+        if not guest and self.home is not True:
             return "you are not home"
-        if self.vacation:
+        if not guest and self.vacation:
             return "vacation or trip mode is on"
         age = self.telemetry_age(now)
         if self.cfg.has_liveness and (age is None or age > self.cfg.liveness_max_age_s):
             return "plug telemetry is stale"
         return None
 
-    def _start_brew(self, source: str, now: datetime, *, automatic: bool, plug_already_on: bool = False) -> None:
-        self.brew = Brew(source=source, started_at=now, energy_start_kwh=self.energy_kwh)
+    def _start_brew(self, source: str, now: datetime, *, automatic: bool, plug_already_on: bool = False,
+                    guest: bool = False) -> None:
+        self.brew = Brew(source=source, started_at=now, energy_start_kwh=self.energy_kwh, guest=guest)
         self.brew.sample(self.power, now)
         self.brew_trigger_source = source
         if not self._transition(STARTING, f"brew started by {source}", now):
@@ -882,6 +894,7 @@ class CoffeeCore:
             self._complete(now)
 
     def _complete(self, now: datetime) -> None:
+        guest_brew = self.brew is not None and self.brew.guest
         self._finish_brew_record(now, success=True, reason="brew complete")
         self.last_successful_brew = now
         self.brews_since_descale += 1
@@ -889,7 +902,9 @@ class CoffeeCore:
         self._emit("counter", "since_descale", "increment")
         self._transition(READY, "brew complete", now)
         self._emit("feedback", "ready")
-        self._notify("ready", "Coffee is ready", "Your coffee has finished brewing.", level="active")
+        # A guest's pot is theirs to collect; tell the owner without interrupting.
+        self._notify("ready", "Coffee is ready", "Your coffee has finished brewing.",
+                     level="passive" if guest_brew else "active")
         self._check_maintenance(now)
 
     def _check_maintenance(self, now: datetime) -> None:
@@ -1012,10 +1027,15 @@ class CoffeeCore:
         if active:
             self._away("vacation or trip mode turned on", now)
 
+    def on_guests(self, active: bool, now: datetime) -> None:
+        self.guests = active
+
     def _away(self, reason: str, now: datetime) -> None:
         if self.state in ARMED_STATES:
             self._cancel_arming(reason, now)
-        elif self.state in (STARTING, BREWING) and self.cfg.stop_brew_when_away:
+        elif self.state in (STARTING, BREWING) and self.cfg.stop_brew_when_away and not self.guests:
+            # With guests in the house someone is still there: let the
+            # supervised brew finish.
             self._request_stop(f"safety ({reason})", now)
 
     def on_power_on_behavior(self, value: str | None, now: datetime) -> None:
@@ -1082,16 +1102,18 @@ class CoffeeCore:
         self._recover_or_degrade(now)
 
     def _manual_activation(self, now: datetime) -> None:
-        supervise = (
+        allowed_state = self.state in (IDLE, ARMED, WAITING, READY, CANCELLED) and self.shutdown is None
+        owner_policy = (
             self.cfg.manual_activation_policy == "supervise_if_home"
             and self.home is True
             and not self.vacation
-            and self.state in (IDLE, ARMED, WAITING, READY, CANCELLED)
-            and self.shutdown is None
         )
-        if supervise:
-            self._log("manual plug activation: supervising as a manual brew", "WARNING")
-            self._start_brew("manual plug activation", now, automatic=False, plug_already_on=True)
+        # Guest mode: guests may switch the coffee maker on any time (plug
+        # button, Home, dashboard); it runs as a fully supervised brew.
+        if allowed_state and (owner_policy or self.guests):
+            source = "manual plug activation (guest mode)" if self.guests else "manual plug activation"
+            self._log(f"{source}: supervising as a manual brew", "WARNING")
+            self._start_brew(source, now, automatic=False, plug_already_on=True, guest=self.guests)
             return
         self.request_shutdown("unexpected manual activation", now)
         self._notify("manual_shutoff", "Coffee maker switched off",
@@ -1334,6 +1356,7 @@ class CoffeeCore:
             "bed_occupied": self.bed,
             "home": self.home,
             "vacation": self.vacation,
+            "guests": self.guests,
             "remote_available": self.remote_available,
             "maintenance_due": self.maintenance_due(now),
             "brews_since_descale": self.brews_since_descale,
@@ -1467,6 +1490,8 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
         self.listen_state(self._cb_presence, a["presence_entity"])
         for entity in a.get("vacation_entities") or []:
             self.listen_state(self._cb_vacation, entity)
+        for entity in a.get("guest_entities") or []:
+            self.listen_state(self._cb_guests, entity)
         for kind, key in (("arm", "arm_button"), ("brew_now", "brew_now_button"), ("stop", "stop_button"),
                           ("acknowledge", "acknowledge_button"), ("reset_maintenance", "reset_maintenance_button")):
             if a.get(key):
@@ -1500,6 +1525,9 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
         stamps = [s for s in stamps if s]
         return max(stamps) if stamps else None
 
+    def _guests_present(self) -> bool:
+        return any(parse_bool(self._state_of(e)) is True for e in self.cfg_args.get("guest_entities") or [])
+
     def _vacation_active(self) -> bool:
         return any(parse_bool(self._state_of(e)) is True for e in self.cfg_args.get("vacation_entities") or [])
 
@@ -1525,6 +1553,7 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
             "bed_health_ok": self._bed_health_ok(),
             "home": parse_bool(self._state_of(a["presence_entity"])),
             "vacation": self._vacation_active(),
+            "guests": self._guests_present(),
             "power_on_behavior": self._state_of(a.get("power_on_behavior_entity")),
             "remote_available": str(self._state_of(a.get("remote_action_entity"))).lower() != "unavailable",
             "brews_since_descale": int(counter) if counter is not None else 0,
@@ -1598,6 +1627,9 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
 
     def _cb_vacation(self, entity, attribute, old, new, kwargs) -> None:
         self._guard(self.core.on_vacation, self._vacation_active(), self._now())
+
+    def _cb_guests(self, entity, attribute, old, new, kwargs) -> None:
+        self._guard(self.core.on_guests, self._guests_present(), self._now())
 
     def _cb_button(self, entity, attribute, old, new, kwargs) -> None:
         if str(new).lower() in INVALID_VALUES or old is None or str(old).lower() == "unavailable":

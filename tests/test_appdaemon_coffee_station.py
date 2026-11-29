@@ -71,11 +71,11 @@ class Sim:
 
     # -- setup -----------------------------------------------------------
     def start(self, *, plug="off", power=0.0, bed=False, bed_since=None, home=True, vacation=False,
-              pob="off", previous=None, brews_since_descale=0, last_descale=None):
+              pob="off", previous=None, brews_since_descale=0, last_descale=None, guests=False):
         snapshot = {
             "plug": plug, "power": power, "energy_kwh": 1.0, "telemetry_at": self.now,
             "bed": bed, "bed_since": bed_since or self.now - timedelta(hours=1), "bed_health_ok": True,
-            "home": home, "vacation": vacation, "power_on_behavior": pob,
+            "home": home, "vacation": vacation, "power_on_behavior": pob, "guests": guests,
             "brews_since_descale": brews_since_descale, "last_descale": last_descale,
         }
         self.core.on_start(self.now, snapshot, previous)
@@ -124,6 +124,10 @@ class Sim:
 
     def presence(self, home):
         self.core.on_presence(home, self.now)
+        self._process()
+
+    def guests(self, active):
+        self.core.on_guests(active, self.now)
         self._process()
 
     def vacation(self, active):
@@ -1233,3 +1237,103 @@ def test_heating_confirmed_just_after_startup_deadline_brews():
     sim.heat(20)  # crosses at 25 s, confirmed at 35 s
     assert sim.state == cs.BREWING
     assert not sim.core.timer_active("startup")
+
+
+# ---------------------------------------------------------------------------
+# Guest mode (owner request 2026-11-28): guests may start a brew any time
+# ---------------------------------------------------------------------------
+
+
+def test_guest_mode_manual_plug_on_runs_as_supervised_brew():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.plug("on")  # plug button / Home / dashboard switch
+    assert sim.state == cs.STARTING
+    assert sim.core.brew.source == "manual plug activation (guest mode)"
+    assert sim.plug_commands == [], "not switched back off"
+    sim.power(BREW_W)
+    sim.advance(10)
+    full_brew(sim)
+    assert sim.state == cs.READY
+    ready = [n for n in sim.notifications if n["kind"] == "ready"][-1]
+    assert ready["level"] == "passive", "a guest's pot does not interrupt the owner"
+
+
+def test_guest_mode_brew_now_needs_no_arming():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.STARTING
+    assert sim.plug_commands == ["on"]
+    assert sim.core.brew.source == "remote (guest mode)"
+
+
+def test_guest_mode_allows_brewing_with_owner_away_on_a_trip():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True, home=False, vacation=True)
+    sim.request("brew_now", "dashboard")
+    assert sim.state == cs.STARTING
+
+
+def test_owner_leaving_does_not_stop_a_guest_brew():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    sim.power(BREW_W)
+    sim.advance(10)
+    sim.presence(False)
+    sim.vacation(True)
+    assert sim.state == cs.BREWING
+    assert sim.plug_commands == ["on"]
+
+
+def test_guest_brews_keep_every_safety_rule():
+    # Faults still latch and block.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    sim.advance(30)  # no heating
+    assert sim.state == cs.FAULT
+    sim.remote("brightness_stop")
+    sim.advance(2)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.FAULT and sim.plug_commands.count("on") == 1
+    # Power-on behavior not OFF still blocks.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True, pob="previous")
+    sim.request("brew_now", "dashboard")
+    assert sim.plug_commands == []
+    # Max runtime still applies to a guest's manual plug-on.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.plug("on")
+    sim.power(BREW_W)
+    sim.advance(10)
+    sim.heat(13 * 60)
+    assert sim.core.fault_reason == "excessive_runtime"
+    assert sim.core.plug == "off"
+
+
+def test_guest_mode_off_restores_owner_only_rules():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.guests(False)
+    sim.plug("on")
+    assert sim.plug_commands == ["off"], "manual plug-on switched back off again"
+    sim = Sim(local(2026, 11, 28, 21, 0)).start(guests=False)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.IDLE and sim.notifications[-1]["kind"] == "brew_refused"
+
+
+def test_guest_mode_does_not_change_automatic_wakeup():
+    # The wake-up brew still requires arming; guests alone never trigger it.
+    sim = Sim(local(2026, 11, 28, 21, 0)).start(guests=True, bed=False)
+    sim.advance_to(local(2026, 11, 28, 22, 0))
+    sim.bed(True)
+    sim.advance_to(local(2026, 11, 29, 6, 30))
+    sim.bed(False)
+    sim.advance(600)
+    assert sim.plug_commands == [] and sim.state == cs.IDLE
+
+
+def test_adapter_reads_guest_entities(monkeypatch, tmp_path):
+    states = {**HEALTHY, "input_boolean.guest_mode": "on", "input_boolean.trip_guest_visit_active": "off"}
+    app = make_adapter(monkeypatch, tmp_path, states,
+                       args={**ARGS, "guest_entities": ["input_boolean.guest_mode",
+                                                        "input_boolean.trip_guest_visit_active"]})
+    assert app.core.guests is True
+    states["input_boolean.guest_mode"] = "off"
+    app._cb_guests("input_boolean.guest_mode", "state", "on", "off", {})
+    assert app.core.guests is False

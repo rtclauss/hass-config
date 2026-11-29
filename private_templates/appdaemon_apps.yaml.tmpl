@@ -630,6 +630,11 @@ coffee_station:
   vacation_entities:
     - binary_sensor.planned_vacation_calendar
     - input_boolean.trip
+  # Guests present: anyone may start a supervised brew without arming
+  # (plug button, Home, dashboard, hold ON), even with the owner away.
+  guest_entities:
+    - input_boolean.guest_mode
+    - input_boolean.trip_guest_visit_active
   notify_service: notify/all
   dashboard_url: /db-coffee/coffee
   # feedback_light: light.kitchen_sink   # optional short flash on arm/ready
