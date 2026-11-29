@@ -9,6 +9,8 @@ writing any output, and never prints a private value.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -82,11 +84,8 @@ def _require_ignored_output(root: Path, output: Path) -> None:
         raise RenderError(f"Rendered output must be untracked and Git-ignored: {relative}")
 
 
-def render_all(
-    root: Path, manifest: Path, values_path: Path, *,
-    check: bool = False, validate: bool = False, missing_only: bool = False,
-) -> int:
-    """Validate and render every target; return the number of files checked."""
+def _prepare(root: Path, manifest: Path, values_path: Path) -> list[tuple[Path, str]]:
+    """Validate every target and return each output with its rendered text."""
     entries = _load_manifest(manifest)
     values = _load_values(values_path)
     prepared: list[tuple[Path, str]] = []
@@ -114,7 +113,34 @@ def render_all(
         if "@@PRIVATE:" in rendered:
             raise RenderError(f"Unresolved private marker in {source_name}")
         prepared.append((output, rendered))
+    return prepared
 
+
+def _write_atomic(output: Path, rendered: str) -> None:
+    output.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".privacy-render-", dir=output.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(rendered)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, output)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def render_all(
+    root: Path, manifest: Path, values_path: Path, *,
+    check: bool = False, validate: bool = False, missing_only: bool = False,
+) -> int:
+    """Validate and render every target; return the number of files checked."""
+    prepared = _prepare(root, manifest, values_path)
     if validate:
         return len(prepared)
     if check:
@@ -126,19 +152,38 @@ def render_all(
     for output, rendered in prepared:
         if missing_only and output.is_file():
             continue
-        output.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, temporary = tempfile.mkstemp(prefix=".privacy-render-", dir=output.parent)
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(rendered)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.chmod(temporary, 0o600)
-            os.replace(temporary, output)
-        finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+        _write_atomic(output, rendered)
     return len(prepared)
+
+
+def refresh_synthetic(
+    root: Path, manifest: Path, values_path: Path, known: Mapping[str, str],
+) -> tuple[dict[str, str], list[str]]:
+    """Keep synthetic test renders current without touching other outputs.
+
+    ``known`` maps each output path to the SHA-256 of the content this function
+    last wrote there. Missing outputs are rendered. An existing output is
+    replaced only while its content still has its recorded hash, so real
+    renders and hand edits are never overwritten. An unrecorded output that
+    already equals the render is adopted. Returns the updated record and the
+    outputs left in place that differ from the render.
+    """
+    record: dict[str, str] = {}
+    foreign: list[str] = []
+    for output, rendered in _prepare(root, manifest, values_path):
+        relative = output.relative_to(root.resolve()).as_posix()
+        wanted = _digest(rendered)
+        if output.is_file():
+            current = _digest(output.read_text(encoding="utf-8"))
+            if current == wanted:
+                record[relative] = wanted
+                continue
+            if known.get(relative) != current:
+                foreign.append(relative)
+                continue
+        _write_atomic(output, rendered)
+        record[relative] = wanted
+    return record, foreign
 
 
 def main() -> int:
