@@ -71,11 +71,11 @@ class Sim:
 
     # -- setup -----------------------------------------------------------
     def start(self, *, plug="off", power=0.0, bed=False, bed_since=None, home=True, vacation=False,
-              pob="off", previous=None, brews_since_descale=0, last_descale=None):
+              pob="off", previous=None, brews_since_descale=0, last_descale=None, guests=False):
         snapshot = {
             "plug": plug, "power": power, "energy_kwh": 1.0, "telemetry_at": self.now,
             "bed": bed, "bed_since": bed_since or self.now - timedelta(hours=1), "bed_health_ok": True,
-            "home": home, "vacation": vacation, "power_on_behavior": pob,
+            "home": home, "vacation": vacation, "power_on_behavior": pob, "guests": guests,
             "brews_since_descale": brews_since_descale, "last_descale": last_descale,
         }
         self.core.on_start(self.now, snapshot, previous)
@@ -124,6 +124,10 @@ class Sim:
 
     def presence(self, home):
         self.core.on_presence(home, self.now)
+        self._process()
+
+    def guests(self, active):
+        self.core.on_guests(active, self.now)
         self._process()
 
     def vacation(self, active):
@@ -566,13 +570,56 @@ def test_plug_unavailable_during_brew_is_critical():
     assert sim.notifications[-1]["level"] == "critical"
 
 
-def test_plug_unavailable_while_armed_disarms():
+def test_plug_unavailable_while_armed_disarms_only_after_grace():
     sim = armed_evening()
     sim.plug(None)
+    assert sim.state == cs.ARMED, "brief outage tolerated"
+    sim.advance(299)
+    assert sim.state == cs.ARMED
+    sim.advance(31)  # next tick after the 300 s grace
     assert sim.state == cs.UNAVAILABLE
     assert "disarmed_unavailable" in sim.kinds()
     sim.plug("off")
     assert sim.state == cs.IDLE
+
+
+def test_matter_blip_while_armed_keeps_the_arming():
+    """Seen live 2026-11-28 19:54: the plug dropped off for 16 s and the old code
+    disarmed immediately."""
+    sim = armed_evening()
+    sim.plug(None)
+    sim.power(None)
+    sim.advance(16)
+    sim.plug("off")
+    sim.power(0.0)
+    sim.advance(900)
+    assert sim.state == cs.ARMED
+    assert "disarmed_unavailable" not in sim.kinds()
+    assert sim.core.hard_issue_since is None
+
+
+def test_blip_at_the_wakeup_moment_retries_instead_of_skipping():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 6, 30))
+    sim.bed(False)
+    sim.advance(290)
+    sim.plug(None)  # drops off right before the vacancy check
+    sim.advance(20)
+    assert sim.state == cs.WAITING, "re-checks instead of cancelling"
+    sim.plug("off")
+    sim.power(0.0)
+    sim.advance(30)
+    assert sim.state == cs.STARTING
+    assert sim.plug_commands == ["on"]
+
+
+def test_brewing_stays_blocked_during_the_grace_period():
+    sim = armed_evening()
+    sim.plug(None)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.ARMED
+    assert sim.plug_commands == []
+    assert "plug unavailable" in sim.notifications[-1]["message"]
 
 
 def test_failed_shutdown_confirmation_escalates():
@@ -693,7 +740,7 @@ def test_power_outage_and_restoration():
     sim = armed_evening()
     sim.plug(None)  # outage: plug drops off the network
     sim.power(None)
-    assert sim.state == cs.UNAVAILABLE
+    assert sim.state == cs.ARMED, "within the unavailability grace period"
     sim.plug("on")  # comes back energized (restore-to-previous)
     assert sim.state == cs.FAULT
     assert sim.core.fault_reason == "energized_after_power_restore"
@@ -965,10 +1012,18 @@ def test_adapter_home_assistant_reconnect_resyncs(monkeypatch, tmp_path):
     app = make_adapter(monkeypatch, tmp_path, HEALTHY)
     app._cb_button("input_button.coffee_arm", "state", "a", "b", {"kind": "arm"})
     assert app.core.state == cs.ARMED
+    until = app.core.armed_until
+    app._cb_plugin_started("plugin_started", {}, {})
+    # Arming persists across restarts (owner decision 2026-11-28).
+    assert app.core.state == cs.ARMED
+    assert app.core.armed_until == until
+    saved = json.loads((tmp_path / "state.json").read_text())
+    assert saved["armed"] is True and saved["arming"]["armed_until"] == until.isoformat()
+    # With persistence switched off, a reconnect clears it as before.
+    app = make_adapter(monkeypatch, tmp_path, HEALTHY, args={**ARGS, "persist_arming": False})
+    app._cb_button("input_button.coffee_arm", "state", "a", "b", {"kind": "arm"})
     app._cb_plugin_started("plugin_started", {}, {})
     assert app.core.state == cs.IDLE
-    saved = json.loads((tmp_path / "state.json").read_text())
-    assert saved["armed"] is False
 
 
 def test_adapter_callback_errors_fail_safe(monkeypatch, tmp_path):
@@ -1146,6 +1201,8 @@ def test_unknown_power_on_behavior_does_not_disarm():
     assert sim.state == cs.ARMED
     sim.core.on_power_on_behavior("previous", sim.now)
     sim._process()
+    assert ("set_power_on_behavior", "off") in sim.effects, "re-enforced at once"
+    sim.advance(330)  # still not OFF after the grace period
     assert sim.state == cs.UNAVAILABLE
 
 
@@ -1233,3 +1290,244 @@ def test_heating_confirmed_just_after_startup_deadline_brews():
     sim.heat(20)  # crosses at 25 s, confirmed at 35 s
     assert sim.state == cs.BREWING
     assert not sim.core.timer_active("startup")
+
+
+# ---------------------------------------------------------------------------
+# Guest mode (owner request 2026-11-28): guests may start a brew any time
+# ---------------------------------------------------------------------------
+
+
+def test_guest_mode_manual_plug_on_runs_as_supervised_brew():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.plug("on")  # plug button / Home / dashboard switch
+    assert sim.state == cs.STARTING
+    assert sim.core.brew.source == "manual plug activation (guest mode)"
+    assert sim.plug_commands == [], "not switched back off"
+    sim.power(BREW_W)
+    sim.advance(10)
+    full_brew(sim)
+    assert sim.state == cs.READY
+    ready = [n for n in sim.notifications if n["kind"] == "ready"][-1]
+    assert ready["level"] == "passive", "a guest's pot does not interrupt the owner"
+
+
+def test_guest_mode_brew_now_needs_no_arming():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.STARTING
+    assert sim.plug_commands == ["on"]
+    assert sim.core.brew.source == "remote (guest mode)"
+
+
+def test_guest_mode_allows_brewing_with_owner_away_on_a_trip():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True, home=False, vacation=True)
+    sim.request("brew_now", "dashboard")
+    assert sim.state == cs.STARTING
+
+
+def test_owner_leaving_does_not_stop_a_guest_brew():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    sim.power(BREW_W)
+    sim.advance(10)
+    sim.presence(False)
+    sim.vacation(True)
+    assert sim.state == cs.BREWING
+    assert sim.plug_commands == ["on"]
+
+
+def test_guest_brews_keep_every_safety_rule():
+    # Faults still latch and block.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.remote("brightness_move_up")
+    sim.advance(30)  # no heating
+    assert sim.state == cs.FAULT
+    sim.remote("brightness_stop")
+    sim.advance(2)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.FAULT and sim.plug_commands.count("on") == 1
+    # Power-on behavior not OFF still blocks.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True, pob="previous")
+    sim.request("brew_now", "dashboard")
+    assert sim.plug_commands == []
+    # Max runtime still applies to a guest's manual plug-on.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.plug("on")
+    sim.power(BREW_W)
+    sim.advance(10)
+    sim.heat(13 * 60)
+    assert sim.core.fault_reason == "excessive_runtime"
+    assert sim.core.plug == "off"
+
+
+def test_guest_mode_off_restores_owner_only_rules():
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.guests(False)
+    sim.plug("on")
+    assert sim.plug_commands == ["off"], "manual plug-on switched back off again"
+    sim = Sim(local(2026, 11, 28, 21, 0)).start(guests=False)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.IDLE and sim.notifications[-1]["kind"] == "brew_refused"
+
+
+def test_guest_mode_does_not_change_automatic_wakeup():
+    # The wake-up brew still requires arming; guests alone never trigger it.
+    sim = Sim(local(2026, 11, 28, 21, 0)).start(guests=True, bed=False)
+    sim.advance_to(local(2026, 11, 28, 22, 0))
+    sim.bed(True)
+    sim.advance_to(local(2026, 11, 29, 6, 30))
+    sim.bed(False)
+    sim.advance(600)
+    assert sim.plug_commands == [] and sim.state == cs.IDLE
+
+
+def test_adapter_reads_guest_entities(monkeypatch, tmp_path):
+    states = {**HEALTHY, "input_boolean.guest_mode": "on", "input_boolean.trip_guest_visit_active": "off"}
+    app = make_adapter(monkeypatch, tmp_path, states,
+                       args={**ARGS, "guest_entities": ["input_boolean.guest_mode",
+                                                        "input_boolean.trip_guest_visit_active"]})
+    assert app.core.guests is True
+    states["input_boolean.guest_mode"] = "off"
+    app._cb_guests("input_boolean.guest_mode", "state", "on", "off", {})
+    assert app.core.guests is False
+
+
+# ---------------------------------------------------------------------------
+# Arming persists across restarts (owner decision 2026-11-28)
+# ---------------------------------------------------------------------------
+
+
+def saved_state(sim):
+    return [e[1] for e in sim.effects if e[0] == "persist"][-1]
+
+
+def restart(sim, when, **start_kwargs):
+    """A new app instance at `when`, starting from what `sim` last persisted."""
+    previous = json.loads(json.dumps(saved_state(sim)))  # survives a JSON round trip
+    start_kwargs.setdefault("bed", sim.core.bed)
+    return Sim(when).start(previous=previous, **start_kwargs)
+
+
+def test_arming_survives_a_restart_and_still_needs_a_fresh_wakeup():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 2, 0))
+    again = restart(sim, local(2026, 11, 25, 2, 0))
+    assert again.state == cs.ARMED
+    assert again.core.armed_until == sim.core.armed_until
+    assert again.core.window.start == sim.core.window.start
+    assert again.kinds() == ["restart_restored"]
+    assert ("timer", "arming_expiry") in [(e[0], e[1]) for e in again.effects]
+    # The restore itself never brews...
+    again.advance(3600)
+    assert again.plug_commands == []
+    # ...a real wake-up afterwards does.
+    again.advance_to(local(2026, 11, 25, 6, 30))
+    again.bed(False)
+    again.advance(300)
+    assert again.state == cs.STARTING
+
+
+def test_restart_while_waiting_restores_armed_not_waiting():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 6, 30))
+    sim.bed(False)
+    assert sim.state == cs.WAITING
+    again = restart(sim, local(2026, 11, 25, 6, 32), bed=False)
+    assert again.state == cs.ARMED
+    again.advance(600)
+    assert again.plug_commands == [], "no brew without a fresh occupied->vacant transition"
+
+
+def test_sleep_session_survives_an_ha_reboot():
+    sim = armed_evening()  # in bed from 22:00
+    sim.advance_to(local(2026, 11, 25, 6, 0))
+    # HA reboot: the bed helper's last_changed resets to the reboot time.
+    again = restart(sim, local(2026, 11, 25, 6, 0), bed=True, bed_since=local(2026, 11, 25, 6, 0))
+    again.advance_to(local(2026, 11, 25, 6, 30))
+    again.bed(False)
+    assert again.state == cs.WAITING, "8 h of sleep before the reboot still counts"
+
+
+def test_expired_or_used_arming_is_not_restored():
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 11, 30))
+    assert again.state == cs.IDLE
+    assert "expired" in again.notifications[-1]["message"]
+    sim = armed_evening()
+    sim.core.auto_brews_used = 1
+    sim.core._persist()
+    sim._process()
+    again = restart(sim, local(2026, 11, 25, 2, 0))
+    assert again.state == cs.IDLE
+
+
+def test_arming_not_restored_when_unsafe():
+    for kwargs, why in (({"plug": "on", "power": 0.0}, "plug was on"),
+                        ({"home": False}, "not home"),
+                        ({"vacation": True}, "vacation")):
+        sim = armed_evening()
+        again = restart(sim, local(2026, 11, 25, 2, 0), **kwargs)
+        assert again.state != cs.ARMED, why
+        assert why in [n for n in again.notifications if n["kind"] == "restart_disarmed"][-1]["message"]
+
+
+def test_restart_during_a_brew_never_rearms():
+    sim = armed_evening()
+    sim.request("brew_now")
+    sim.power(BREW_W)
+    sim.advance(10)
+    again = restart(sim, local(2026, 11, 24, 23, 0))
+    assert again.state == cs.IDLE
+    assert again.plug_commands == []
+
+
+def test_plug_reconnecting_after_reboot_does_not_cancel_restored_arming():
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 2, 0), plug=None, power=None)
+    assert again.state == cs.ARMED, "grace period while Matter reconnects"
+    again.plug("off")
+    again.power(0.0)
+    again.advance(600)
+    assert again.state == cs.ARMED
+    # Still unavailable after the grace period: disarm.
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 2, 0), plug=None, power=None)
+    again.advance(400)
+    assert again.state == cs.UNAVAILABLE
+    assert "disarmed_unavailable" in again.kinds()
+
+
+def test_fault_still_wins_over_a_saved_arming():
+    sim = armed_evening()
+    state = saved_state(sim)
+    state.update({"state": "fault", "fault_reason": "short_brew"})
+    again = Sim(local(2026, 11, 25, 2, 0)).start(previous=state)
+    assert again.state == cs.FAULT
+
+
+def test_persistence_can_be_switched_off():
+    sim = armed_evening()
+    again = Sim(local(2026, 11, 25, 2, 0), persist_arming=False).start(previous=saved_state(sim))
+    assert again.state == cs.IDLE
+    assert again.kinds() == ["restart_disarmed"]
+
+
+def test_guest_plug_on_still_checks_device_safety_prerequisites():
+    """Codex P1 on #1269: a guest's manual plug-on must not bypass the
+    power-on-behavior / telemetry prerequisites that brew-now enforces."""
+    sim = armed_evening()
+    sim.guests(True)
+    sim.core.on_power_on_behavior(None, sim.now)  # soft issue: stays armed
+    sim._process()
+    assert sim.state == cs.ARMED
+    sim.plug("on")
+    assert sim.core.brew is None
+    assert sim.plug_commands[-1] == "off"
+    msg = [n for n in sim.notifications if n["kind"] == "manual_shutoff"][-1]["message"]
+    assert "power-on behavior unknown" in msg
+    # Known-bad power-on behavior and stale telemetry are refused too.
+    sim = Sim(local(2026, 11, 28, 15, 0)).start(guests=True)
+    sim.core.on_power_on_behavior("previous", sim.now)
+    sim._process()
+    sim.plug("on")
+    assert sim.core.brew is None and sim.plug_commands[-1] == "off"

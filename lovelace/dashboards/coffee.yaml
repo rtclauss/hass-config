@@ -107,12 +107,31 @@ views:
               perform_action: input_button.press
               target:
                 entity_id: input_button.coffee_brew_now
+            # Armed, or guests present (no arming needed for guests).
             visibility:
-              - condition: state
-                entity: sensor.coffee_state
-                state:
-                  - armed
-                  - waiting_for_wakeup
+              - condition: or
+                conditions:
+                  - condition: state
+                    entity: sensor.coffee_state
+                    state:
+                      - armed
+                      - waiting_for_wakeup
+                  - condition: and
+                    conditions:
+                      - condition: state
+                        entity: sensor.coffee_state
+                        state:
+                          - idle
+                          - ready
+                          - cancelled
+                      - condition: or
+                        conditions:
+                          - condition: state
+                            entity: input_boolean.guest_mode
+                            state: "on"
+                          - condition: state
+                            entity: input_boolean.trip_guest_visit_active
+                            state: "on"
           - type: tile
             entity: input_button.coffee_acknowledge_fault
             name: Acknowledge fault

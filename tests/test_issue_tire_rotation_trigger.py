@@ -161,7 +161,7 @@ def test_push_message_names_miles_since_the_last_service() -> None:
 
 def test_recording_a_service_restarts_the_count_from_the_odometer() -> None:
     serviced, _, _ = _branches()
-    assert serviced["conditions"] == [{"condition": "trigger", "id": "serviced"}]
+    assert serviced["conditions"][0] == {"condition": "trigger", "id": "serviced"}
     (step,) = serviced["sequence"]
     assert step["if"] == [
         {
@@ -178,6 +178,28 @@ def test_recording_a_service_restarts_the_count_from_the_odometer() -> None:
     # A failed record is local only; it never pushes.
     (fallback,) = step["else"]
     assert fallback["action"] == "persistent_notification.create"
+
+
+class _State:
+    def __init__(self, state: str) -> None:
+        self.state = state
+
+
+@pytest.mark.parametrize(
+    "trigger,records",
+    [
+        ({"platform": "state", "to_state": _State("2026-11-29T01:07:59+00:00")}, True),
+        ({"platform": "event"}, True),
+        # Entity removal: Home Assistant passes new_state=None to the trigger.
+        ({"platform": "state", "to_state": None}, False),
+    ],
+)
+def test_button_removal_never_resets_the_recorded_service(trigger: dict, records: bool) -> None:
+    serviced, _, _ = _branches()
+    (guard,) = [c for c in serviced["conditions"] if c.get("condition") == "template"]
+    env = jinja2.Environment()
+    rendered = env.from_string(guard["value_template"]).render(trigger=trigger).strip()
+    assert rendered == str(records)
 
 
 def test_recorded_service_clears_the_push_silently() -> None:
