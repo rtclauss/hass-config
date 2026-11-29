@@ -125,6 +125,8 @@ def test_triggers_cover_due_recheck_clear_and_service() -> None:
     assert button["entity_id"] == BUTTON
     # The first-ever press leaves `unknown`, so it must not be excluded.
     assert button["not_from"] == "unavailable"
+    # Going unavailable/unknown is an entity lifecycle change, not a press.
+    assert set(button["not_to"]) == {"unavailable", "unknown"}
     event = triggers[("serviced", "event")]
     assert event["event_type"] == "mobile_app_notification_action"
     assert event["event_data"] == {"action": "TESLA_TIRES_SERVICED"}

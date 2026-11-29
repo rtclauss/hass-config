@@ -932,12 +932,16 @@ automation:
         id: cleared
         entity_id: sensor.tesla_tire_rotation_miles_remaining
         above: 0
-      # A never-pressed button is `unknown`, so only `unavailable` is excluded;
-      # the button restores its last press across restarts.
+      # A never-pressed button is `unknown`, so only `unavailable` is excluded
+      # as a source; a real press always lands on a timestamp, so a transition
+      # into `unavailable`/`unknown` (entity removal or reload) is not a press.
       - trigger: state
         id: serviced
         entity_id: input_button.tesla_tires_serviced
         not_from: unavailable
+        not_to:
+          - unavailable
+          - unknown
       - trigger: event
         id: serviced
         event_type: mobile_app_notification_action
