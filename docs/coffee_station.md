@@ -150,8 +150,13 @@ passive notification with a **Disarm** action.
 
 It disarms (moves to `cancelled`) when brewing begins (the arming is consumed),
 OFF is pressed, you leave home, vacation or trip mode turns on, the window or
-the 18 h limit expires, or the station becomes unavailable. A fault also
-clears it.
+the 18 h limit expires, or the station stays unavailable for longer than
+`unavailable_grace_s` (5 min). A fault also clears it. Brief outages, such as
+a Matter plug dropping off the network for a few seconds (seen live
+2026-11-28: 16 s) or reconnecting after a reboot, do not cancel the arming.
+Brewing stays blocked while the plug is unreachable. If the out-of-bed check
+finishes during such a blip, it retries every 30 s instead of skipping the
+morning's brew.
 
 **Arming survives restarts.** The owner decided this on 2026-11-28; the
 original brief allowed it "when safe recovery is established". The app saves
@@ -180,7 +185,7 @@ Safety properties of a restore:
   it was `waiting_for_wakeup` before. A brew still needs a *fresh*
   occupied->vacant bed transition after the restart, plus the normal 5-minute
   vacancy check.
-- **The plug gets a 5-minute grace period** (`startup_grace_s`) to reconnect
+- **The plug gets a 5-minute grace period** (`unavailable_grace_s`) to reconnect
   after a reboot, because Matter entities briefly read unavailable. Brewing
   stays blocked throughout. If the plug is still unavailable afterwards, the
   arming is cancelled.

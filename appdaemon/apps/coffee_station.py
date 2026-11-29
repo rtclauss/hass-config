@@ -192,7 +192,7 @@ DEFAULTS: dict[str, Any] = {
     "ready_hold_s": 3600,
     "cancelled_hold_s": 60,
     "persist_arming": True,
-    "startup_grace_s": 300,
+    "unavailable_grace_s": 300,
     "remote_debounce_s": 1.0,
     "long_press_latch_s": 20,
     "stop_brew_when_away": True,
@@ -240,7 +240,7 @@ class CoffeeConfig:
     ready_hold_s: float = 3600
     cancelled_hold_s: float = 60
     persist_arming: bool = True
-    startup_grace_s: float = 300
+    unavailable_grace_s: float = 300
     remote_debounce_s: float = 1.0
     long_press_latch_s: float = 20
     stop_brew_when_away: bool = True
@@ -391,6 +391,7 @@ class CoffeeCore:
         self.arming_source: str | None = None
         self.auto_brews_used = 0
         self.restored_at: datetime | None = None
+        self.hard_issue_since: datetime | None = None
         # Brewing.
         self.brew: Brew | None = None
         self.last_brew: dict[str, Any] | None = None
@@ -595,6 +596,7 @@ class CoffeeCore:
         self._clear_arming()
         self.fault_reason = None
         self.restored_at = None
+        self.hard_issue_since = None
         self._apply_snapshot(snapshot, now)
         previous = previous or {}
         self.maintenance_notified = bool(previous.get("maintenance_notified", False))
@@ -732,14 +734,21 @@ class CoffeeCore:
             self._transition(UNAVAILABLE, "; ".join(issues), now)
         elif self.state in ARMED_STATES:
             hard = self.station_issues(now, hard_only=True)
-            in_grace = (self.restored_at is not None
-                        and (now - self.restored_at).total_seconds() < self.cfg.startup_grace_s)
-            if hard and in_grace:
-                # Just restored after a restart: the Matter plug may still be
-                # reconnecting. Stay armed (brewing stays blocked) for the grace
-                # period; tick() re-checks afterwards.
+            if not hard:
+                self.hard_issue_since = None
                 return
-            if hard and self._transition(UNAVAILABLE, "; ".join(hard), now):
+            # A Matter plug drops off the network for seconds at a time (seen
+            # live 2026-11-28: 16 s), and reconnects after a reboot. Stay armed
+            # for unavailable_grace_s - brewing stays blocked meanwhile because
+            # _brew_blocker checks the same issues - and only disarm if the
+            # problem outlasts it. tick() re-checks.
+            if self.hard_issue_since is None:
+                self.hard_issue_since = now
+                self._log(f"armed but station unavailable ({'; '.join(hard)}); "
+                          f"waiting up to {self.cfg.unavailable_grace_s:.0f} s")
+            if (now - self.hard_issue_since).total_seconds() < self.cfg.unavailable_grace_s:
+                return
+            if self._transition(UNAVAILABLE, "; ".join(hard), now):
                 self._notify("disarmed_unavailable", "Coffee maker disarmed",
                              f"Arming was cancelled because the station is unavailable: {'; '.join(hard)}.",
                              level="active")
@@ -795,6 +804,7 @@ class CoffeeCore:
         self.armed_until = min(window.end, now + timedelta(seconds=self.cfg.max_arming_s))
         self.arming_source = source
         self.auto_brews_used = 0
+        self.hard_issue_since = None
         if self._transition(ARMED, f"armed by {source}", now):
             self._schedule("arming_expiry", (self.armed_until - now).total_seconds())
             self._emit("feedback", "armed")
@@ -1279,6 +1289,14 @@ class CoffeeCore:
             return
         problem = self._brew_blocker(now)
         if problem:
+            in_grace = (self.hard_issue_since is not None
+                        and (now - self.hard_issue_since).total_seconds() < self.cfg.unavailable_grace_s)
+            if in_grace:
+                # A Matter blip at the wake-up moment: re-check shortly instead
+                # of losing the morning's brew; _recover_or_degrade still
+                # disarms if the outage outlasts the grace period.
+                self._schedule("vacancy", 30)
+                return
             self._cancel_arming(f"automatic brew skipped: {problem}", now, level="time-sensitive")
             return
         self._start_brew("wake-up", now, automatic=True)

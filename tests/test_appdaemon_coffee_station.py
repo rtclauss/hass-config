@@ -570,13 +570,56 @@ def test_plug_unavailable_during_brew_is_critical():
     assert sim.notifications[-1]["level"] == "critical"
 
 
-def test_plug_unavailable_while_armed_disarms():
+def test_plug_unavailable_while_armed_disarms_only_after_grace():
     sim = armed_evening()
     sim.plug(None)
+    assert sim.state == cs.ARMED, "brief outage tolerated"
+    sim.advance(299)
+    assert sim.state == cs.ARMED
+    sim.advance(31)  # next tick after the 300 s grace
     assert sim.state == cs.UNAVAILABLE
     assert "disarmed_unavailable" in sim.kinds()
     sim.plug("off")
     assert sim.state == cs.IDLE
+
+
+def test_matter_blip_while_armed_keeps_the_arming():
+    """Seen live 2026-11-28 19:54: the plug dropped off for 16 s and the old code
+    disarmed immediately."""
+    sim = armed_evening()
+    sim.plug(None)
+    sim.power(None)
+    sim.advance(16)
+    sim.plug("off")
+    sim.power(0.0)
+    sim.advance(900)
+    assert sim.state == cs.ARMED
+    assert "disarmed_unavailable" not in sim.kinds()
+    assert sim.core.hard_issue_since is None
+
+
+def test_blip_at_the_wakeup_moment_retries_instead_of_skipping():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 6, 30))
+    sim.bed(False)
+    sim.advance(290)
+    sim.plug(None)  # drops off right before the vacancy check
+    sim.advance(20)
+    assert sim.state == cs.WAITING, "re-checks instead of cancelling"
+    sim.plug("off")
+    sim.power(0.0)
+    sim.advance(30)
+    assert sim.state == cs.STARTING
+    assert sim.plug_commands == ["on"]
+
+
+def test_brewing_stays_blocked_during_the_grace_period():
+    sim = armed_evening()
+    sim.plug(None)
+    sim.remote("brightness_move_up")
+    assert sim.state == cs.ARMED
+    assert sim.plug_commands == []
+    assert "plug unavailable" in sim.notifications[-1]["message"]
 
 
 def test_failed_shutdown_confirmation_escalates():
@@ -697,7 +740,7 @@ def test_power_outage_and_restoration():
     sim = armed_evening()
     sim.plug(None)  # outage: plug drops off the network
     sim.power(None)
-    assert sim.state == cs.UNAVAILABLE
+    assert sim.state == cs.ARMED, "within the unavailability grace period"
     sim.plug("on")  # comes back energized (restore-to-previous)
     assert sim.state == cs.FAULT
     assert sim.core.fault_reason == "energized_after_power_restore"
@@ -1158,6 +1201,8 @@ def test_unknown_power_on_behavior_does_not_disarm():
     assert sim.state == cs.ARMED
     sim.core.on_power_on_behavior("previous", sim.now)
     sim._process()
+    assert ("set_power_on_behavior", "off") in sim.effects, "re-enforced at once"
+    sim.advance(330)  # still not OFF after the grace period
     assert sim.state == cs.UNAVAILABLE
 
 

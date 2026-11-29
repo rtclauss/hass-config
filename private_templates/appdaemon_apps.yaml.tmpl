@@ -663,7 +663,9 @@ coffee_station:
   # Arming survives restarts under the safe-recovery rules in
   # docs/coffee_station.md; a restore never brews by itself.
   persist_arming: true
-  startup_grace_s: 300
+  # A brief plug/telemetry outage (Matter blips, reboots) does not cancel
+  # an arming unless it lasts this long; brewing stays blocked meanwhile.
+  unavailable_grace_s: 300
   # Brewing profile and PROVISIONAL power thresholds - calibrate them against
   # a real brew trace before trusting them (docs/coffee_station.md).
   profile: thermal_carafe
