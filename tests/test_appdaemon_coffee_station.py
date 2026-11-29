@@ -969,10 +969,18 @@ def test_adapter_home_assistant_reconnect_resyncs(monkeypatch, tmp_path):
     app = make_adapter(monkeypatch, tmp_path, HEALTHY)
     app._cb_button("input_button.coffee_arm", "state", "a", "b", {"kind": "arm"})
     assert app.core.state == cs.ARMED
+    until = app.core.armed_until
+    app._cb_plugin_started("plugin_started", {}, {})
+    # Arming persists across restarts (owner decision 2026-11-28).
+    assert app.core.state == cs.ARMED
+    assert app.core.armed_until == until
+    saved = json.loads((tmp_path / "state.json").read_text())
+    assert saved["armed"] is True and saved["arming"]["armed_until"] == until.isoformat()
+    # With persistence switched off, a reconnect clears it as before.
+    app = make_adapter(monkeypatch, tmp_path, HEALTHY, args={**ARGS, "persist_arming": False})
+    app._cb_button("input_button.coffee_arm", "state", "a", "b", {"kind": "arm"})
     app._cb_plugin_started("plugin_started", {}, {})
     assert app.core.state == cs.IDLE
-    saved = json.loads((tmp_path / "state.json").read_text())
-    assert saved["armed"] is False
 
 
 def test_adapter_callback_errors_fail_safe(monkeypatch, tmp_path):
@@ -1337,3 +1345,123 @@ def test_adapter_reads_guest_entities(monkeypatch, tmp_path):
     states["input_boolean.guest_mode"] = "off"
     app._cb_guests("input_boolean.guest_mode", "state", "on", "off", {})
     assert app.core.guests is False
+
+
+# ---------------------------------------------------------------------------
+# Arming persists across restarts (owner decision 2026-11-28)
+# ---------------------------------------------------------------------------
+
+
+def saved_state(sim):
+    return [e[1] for e in sim.effects if e[0] == "persist"][-1]
+
+
+def restart(sim, when, **start_kwargs):
+    """A new app instance at `when`, starting from what `sim` last persisted."""
+    previous = json.loads(json.dumps(saved_state(sim)))  # survives a JSON round trip
+    start_kwargs.setdefault("bed", sim.core.bed)
+    return Sim(when).start(previous=previous, **start_kwargs)
+
+
+def test_arming_survives_a_restart_and_still_needs_a_fresh_wakeup():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 2, 0))
+    again = restart(sim, local(2026, 11, 25, 2, 0))
+    assert again.state == cs.ARMED
+    assert again.core.armed_until == sim.core.armed_until
+    assert again.core.window.start == sim.core.window.start
+    assert again.kinds() == ["restart_restored"]
+    assert ("timer", "arming_expiry") in [(e[0], e[1]) for e in again.effects]
+    # The restore itself never brews...
+    again.advance(3600)
+    assert again.plug_commands == []
+    # ...a real wake-up afterwards does.
+    again.advance_to(local(2026, 11, 25, 6, 30))
+    again.bed(False)
+    again.advance(300)
+    assert again.state == cs.STARTING
+
+
+def test_restart_while_waiting_restores_armed_not_waiting():
+    sim = armed_evening()
+    sim.advance_to(local(2026, 11, 25, 6, 30))
+    sim.bed(False)
+    assert sim.state == cs.WAITING
+    again = restart(sim, local(2026, 11, 25, 6, 32), bed=False)
+    assert again.state == cs.ARMED
+    again.advance(600)
+    assert again.plug_commands == [], "no brew without a fresh occupied->vacant transition"
+
+
+def test_sleep_session_survives_an_ha_reboot():
+    sim = armed_evening()  # in bed from 22:00
+    sim.advance_to(local(2026, 11, 25, 6, 0))
+    # HA reboot: the bed helper's last_changed resets to the reboot time.
+    again = restart(sim, local(2026, 11, 25, 6, 0), bed=True, bed_since=local(2026, 11, 25, 6, 0))
+    again.advance_to(local(2026, 11, 25, 6, 30))
+    again.bed(False)
+    assert again.state == cs.WAITING, "8 h of sleep before the reboot still counts"
+
+
+def test_expired_or_used_arming_is_not_restored():
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 11, 30))
+    assert again.state == cs.IDLE
+    assert "expired" in again.notifications[-1]["message"]
+    sim = armed_evening()
+    sim.core.auto_brews_used = 1
+    sim.core._persist()
+    sim._process()
+    again = restart(sim, local(2026, 11, 25, 2, 0))
+    assert again.state == cs.IDLE
+
+
+def test_arming_not_restored_when_unsafe():
+    for kwargs, why in (({"plug": "on", "power": 0.0}, "plug was on"),
+                        ({"home": False}, "not home"),
+                        ({"vacation": True}, "vacation")):
+        sim = armed_evening()
+        again = restart(sim, local(2026, 11, 25, 2, 0), **kwargs)
+        assert again.state != cs.ARMED, why
+        assert why in [n for n in again.notifications if n["kind"] == "restart_disarmed"][-1]["message"]
+
+
+def test_restart_during_a_brew_never_rearms():
+    sim = armed_evening()
+    sim.request("brew_now")
+    sim.power(BREW_W)
+    sim.advance(10)
+    again = restart(sim, local(2026, 11, 24, 23, 0))
+    assert again.state == cs.IDLE
+    assert again.plug_commands == []
+
+
+def test_plug_reconnecting_after_reboot_does_not_cancel_restored_arming():
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 2, 0), plug=None, power=None)
+    assert again.state == cs.ARMED, "grace period while Matter reconnects"
+    again.plug("off")
+    again.power(0.0)
+    again.advance(600)
+    assert again.state == cs.ARMED
+    # Still unavailable after the grace period: disarm.
+    sim = armed_evening()
+    again = restart(sim, local(2026, 11, 25, 2, 0), plug=None, power=None)
+    again.advance(400)
+    assert again.state == cs.UNAVAILABLE
+    assert "disarmed_unavailable" in again.kinds()
+
+
+def test_fault_still_wins_over_a_saved_arming():
+    sim = armed_evening()
+    state = saved_state(sim)
+    state.update({"state": "fault", "fault_reason": "short_brew"})
+    again = Sim(local(2026, 11, 25, 2, 0)).start(previous=state)
+    assert again.state == cs.FAULT
+
+
+def test_persistence_can_be_switched_off():
+    sim = armed_evening()
+    again = Sim(local(2026, 11, 25, 2, 0), persist_arming=False).start(previous=saved_state(sim))
+    assert again.state == cs.IDLE
+    assert again.kinds() == ["restart_disarmed"]

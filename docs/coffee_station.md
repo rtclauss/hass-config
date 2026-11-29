@@ -53,7 +53,8 @@ packages/coffee.yaml (independent of AppDaemon): stop path, 15-min max-on watchd
 
 ```mermaid
 stateDiagram-v2
-    [*] --> idle: app start (always disarmed)
+    [*] --> idle: app start (no valid saved arming)
+    [*] --> armed: app start (saved arming restored)
     idle --> armed: ON / Arm (preconditions met)
     armed --> waiting_for_wakeup: bed occupied→vacant in window, ≥60 min prior occupancy
     waiting_for_wakeup --> armed: back in bed / bed data invalid
@@ -141,7 +142,7 @@ A fault latches across restarts: the fault reason is persisted, and only
 
 ## Arming lifecycle
 
-Arming is a one-time authorization and is **never persisted**. Arming requires:
+Arming is a one-time authorization. Arming requires:
 no latched fault, station available, plug `off` and drawing ≤ 5 W, home, and no
 vacation or trip mode. It records `armed_at`, `armed_until` (the earlier of the
 window end and armed-at + 18 h), the source and the target window, and sends a
@@ -149,8 +150,47 @@ passive notification with a **Disarm** action.
 
 It disarms (moves to `cancelled`) when brewing begins (the arming is consumed),
 OFF is pressed, you leave home, vacation or trip mode turns on, the window or
-the 18 h limit expires, or the station becomes unavailable. A fault or any
-restart also clears it.
+the 18 h limit expires, or the station becomes unavailable. A fault also
+clears it.
+
+**Arming survives restarts.** The owner decided this on 2026-11-28; the
+original brief allowed it "when safe recovery is established". The app saves
+these to its state file (`coffee_station_state.json` in the AppDaemon apps
+folder):
+- armed-at and armed-until
+- the target window
+- the arming source
+- the automatic brews used
+- the current sleep-session start
+
+After an AppDaemon restart, a reload or a Home Assistant reboot, the app
+restores the arming **only** if all of these hold:
+- the arming has not expired
+- its automatic brew is unused
+- no brew was in progress
+- no fault is latched (a saved fault still wins)
+- the plug was not found on at start-up
+- you are not known to be away
+- vacation/trip mode is off
+
+Otherwise it says why in a "Coffee maker disarmed" notice.
+
+Safety properties of a restore:
+- **It never brews by itself.** A restore always returns to `armed`, even if
+  it was `waiting_for_wakeup` before. A brew still needs a *fresh*
+  occupied->vacant bed transition after the restart, plus the normal 5-minute
+  vacancy check.
+- **The plug gets a 5-minute grace period** (`startup_grace_s`) to reconnect
+  after a reboot, because Matter entities briefly read unavailable. Brewing
+  stays blocked throughout. If the plug is still unavailable afterwards, the
+  arming is cancelled.
+- **Sleep before the reboot still counts.** An HA reboot resets the bed
+  helper's `last_changed`, so the saved sleep-session start is used.
+- A passive "Coffee maker still armed" notice with a **Disarm** action
+  confirms each restore.
+
+`persist_arming: false` restores the old behavior, where every restart
+disarms.
 
 ## Guest mode
 
@@ -261,12 +301,12 @@ going unavailable, and manual plug activation.
 | Requirement | Implementation |
 | --- | --- |
 | Power-on behavior OFF | The app sets `select.coffee_maker_power_on_behavior` to `off` and refuses to arm until it reads `off`. (Live value at discovery: **`previous`**.) |
-| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins and never persisted. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). **Exception (owner request):** while guests are present, brew-now and a manual plug-on need no arming; see *Guest mode*. |
+| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins. It survives a restart only under the safe-recovery conditions in *Arming lifecycle*, and a restore can never start a brew by itself. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). **Exception (owner request):** while guests are present, brew-now and a manual plug-on need no arming; see *Guest mode*. |
 | Home presence | Required to arm and re-checked before starting. Leaving home disarms and (by default) stops an active brew. |
 | Device availability + recent telemetry | Checked before arming and before starting; supervised while energized. |
 | No unattended retries | A failed or short brew latches a fault. Nothing retries a brew. |
 | No brewing after an outage | A plug that returns from `unavailable` already ON raises `energized_after_power_restore` and is switched off. |
-| No brewing after initialization | Every app start/reload and Home Assistant reconnect starts disarmed and switches an energized plug off. The YAML `coffee_startup_shutoff` does the same after an HA start. |
+| No brewing after initialization | No app start/reload or Home Assistant reconnect ever starts a brew. A saved arming is restored only to `armed` (a fresh wake-up is required), and an energized plug is switched off. The YAML `coffee_startup_shutoff` does the same after an HA start. |
 | No overlapping brews | One `Brew` at a time. Brew-now and arming are refused in active states. |
 | Immediate shutdown on fault + confirmation | Every fault requests OFF and confirms it, with a retry and a critical escalation. |
 | Device-local max-on timer | **Not available.** The HA Matter integration exposes no on-with-timed-off or auto-off for this plug. Eve app schedules/auto-off over Matter are unverified. |
@@ -280,7 +320,7 @@ going unavailable, and manual plug activation.
 
 | Down | Effect |
 | --- | --- |
-| AppDaemon | No new brews can start (arming is lost). The YAML stop path still works from the remote (sensor and raw MQTT), dashboard and notifications, and confirms the OFF. The YAML watchdog covers 15 min on, the plug dropping offline while on, and power drawn with the switch off. The Moccamaster ends heating at the end of the reservoir and powers itself off 12 min after brewing. |
+| AppDaemon | No new brews can start while it is down (the arming is restored when it comes back, if still valid). The YAML stop path still works from the remote (sensor and raw MQTT), dashboard and notifications, and confirms the OFF. The YAML watchdog covers 15 min on, the plug dropping offline while on, and power drawn with the switch off. The Moccamaster ends heating at the end of the reservoir and powers itself off 12 min after brewing. |
 | Home Assistant | Nothing in HA can switch the plug. **The plug's own button** and the brewer's rocker still work. The Moccamaster finishes on its own thermostat and switches itself off 12 min after brewing. On restart, `coffee_startup_shutoff` switches an energized plug off and confirms it (or says it could not see the plug), and the app does the same. If HA first saw the plug as unavailable and then ON, the app also latches `energized_after_power_restore`, so two notices arrive and the fault needs acknowledging. |
 | MQTT / Zigbee2MQTT / Zigbee coordinator | The remote stops working; the dashboard and notification actions still work. The plug is Matter, so supervision continues. Z2M does not replay button actions after a reconnect. |
 | Thread / Matter (plug unreachable) | The app faults (`plug_unavailable_during_brew`, critical) if the plug may be energized. The YAML watchdog independently sends a critical alert after 2 min unavailable-while-ON, which covers AppDaemon also being down. **Unplug it.** When the plug returns ON, it is switched off. |
@@ -345,7 +385,7 @@ Notifications go through `notify.all` with tags, `url`/`clickAction` set to
 
 | Tag | Events | Level |
 | --- | --- | --- |
-| `coffee_station` | armed (**Disarm** action), arming cancelled/expired/refused, brewing started (**Stop coffee** action), coffee ready, restart disarmed | passive, except *ready* (active) and skipped-auto-brew (time-sensitive) |
+| `coffee_station` | armed (**Disarm** action), arming cancelled/expired/refused, brewing started (**Stop coffee** action), coffee ready, restart disarmed / arming restored | passive, except *ready* (active) and skipped-auto-brew (time-sensitive) |
 | `coffee_station_fault` | failed to start, short brew, excessive runtime, stale/lost telemetry, plug unavailable, energized after restore, manual activation shut off, start-up shutoff | time-sensitive; **critical** for shutdown-unconfirmed and plug-unavailable-while-energized |
 | `coffee_station_maintenance` | descale due (once per due period) | passive |
 

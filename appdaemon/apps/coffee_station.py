@@ -191,6 +191,8 @@ DEFAULTS: dict[str, Any] = {
     "shutdown_retries": 3,
     "ready_hold_s": 3600,
     "cancelled_hold_s": 60,
+    "persist_arming": True,
+    "startup_grace_s": 300,
     "remote_debounce_s": 1.0,
     "long_press_latch_s": 20,
     "stop_brew_when_away": True,
@@ -237,6 +239,8 @@ class CoffeeConfig:
     shutdown_retries: int = 3
     ready_hold_s: float = 3600
     cancelled_hold_s: float = 60
+    persist_arming: bool = True
+    startup_grace_s: float = 300
     remote_debounce_s: float = 1.0
     long_press_latch_s: float = 20
     stop_brew_when_away: bool = True
@@ -386,6 +390,7 @@ class CoffeeCore:
         self.window: Window | None = None
         self.arming_source: str | None = None
         self.auto_brews_used = 0
+        self.restored_at: datetime | None = None
         # Brewing.
         self.brew: Brew | None = None
         self.last_brew: dict[str, Any] | None = None
@@ -499,16 +504,58 @@ class CoffeeCore:
         self.arming_source = None
 
     def _persist(self) -> None:
+        arming = None
+        if self.state in ARMED_STATES and self.armed_until is not None and self.window is not None:
+            arming = {
+                "armed_at": self.armed_at.isoformat() if self.armed_at else None,
+                "armed_until": self.armed_until.isoformat(),
+                "window_start": self.window.start.isoformat(),
+                "window_end": self.window.end.isoformat(),
+                "source": self.arming_source,
+                "auto_brews_used": self.auto_brews_used,
+            }
         self._emit(
             "persist",
             {
                 "state": self.state,
                 "armed": self.state in ARMED_STATES,
                 "active": self.state in ACTIVE_STATES,
+                "arming": arming,
+                "session_start": self.session_start.isoformat() if self.session_start else None,
                 "fault_reason": self.fault_reason if self.state == FAULT else None,
                 "maintenance_notified": self.maintenance_notified,
             },
         )
+
+    def _restorable_arming(self, previous: dict[str, Any], now: datetime) -> tuple[dict[str, Any] | None, str]:
+        """Decide whether a persisted arming may be restored after a restart.
+
+        Owner decision 2026-11-28: arming survives restarts when safe recovery
+        is established. A restore only ever returns to ``armed`` (never
+        ``waiting_for_wakeup``): a brew still needs a fresh occupied->vacant
+        transition observed after the restart, so the restore alone can never
+        start one.
+        """
+        record = previous.get("arming")
+        if not self.cfg.persist_arming or not previous.get("armed") or not isinstance(record, dict):
+            return None, "no restorable arming was saved"
+        try:
+            armed_until = datetime.fromisoformat(record["armed_until"])
+            window = Window(datetime.fromisoformat(record["window_start"]),
+                            datetime.fromisoformat(record["window_end"]))
+        except (KeyError, TypeError, ValueError):
+            return None, "the saved arming could not be read"
+        if now >= armed_until or now >= window.end:
+            return None, "the arming expired while the station was down"
+        if int(record.get("auto_brews_used") or 0) >= self.cfg.max_auto_brews:
+            return None, "the automatic brew was already used"
+        if self.plug == "on":
+            return None, "the plug was on at start-up"
+        if self.home is False:
+            return None, "you are not home"
+        if self.vacation:
+            return None, "vacation or trip mode is on"
+        return {"armed_until": armed_until, "window": window, "record": record}, ""
 
     # -------------------------------------------------------------- notifier
 
@@ -547,23 +594,60 @@ class CoffeeCore:
         self.expect_on_until = None
         self._clear_arming()
         self.fault_reason = None
+        self.restored_at = None
         self._apply_snapshot(snapshot, now)
         previous = previous or {}
         self.maintenance_notified = bool(previous.get("maintenance_notified", False))
         if previous.get("active"):
             # A brew was cut short by the restart: count it as interrupted.
             self._emit("counter", "failed", "increment")
+        restored = None
         if previous.get("state") == FAULT:
             # A fault latches until acknowledged, across restarts too.
             self.state = FAULT
             self.fault_reason = previous.get("fault_reason") or "unacknowledged fault before restart"
             self.last_fault_reason = self.fault_reason
-        if previous.get("armed") or previous.get("active"):
+        elif previous.get("armed"):
+            restored, why_not = self._restorable_arming(previous, now)
+            if restored is not None:
+                record = restored["record"]
+                self.state = ARMED
+                self.armed_at = parse_dt(record.get("armed_at")) or now
+                self.armed_until = restored["armed_until"]
+                self.window = restored["window"]
+                self.arming_source = record.get("source")
+                self.auto_brews_used = int(record.get("auto_brews_used") or 0)
+                self.restored_at = now
+                # An HA reboot resets the bed helper's last_changed; keep the
+                # real sleep-session start if the bed is still occupied.
+                saved_session = parse_dt(previous.get("session_start"))
+                if self.bed is True and saved_session and (self.session_start is None
+                                                          or saved_session < self.session_start):
+                    self.session_start = saved_session
+                self._schedule("arming_expiry", (self.armed_until - now).total_seconds())
+                start_l, end_l = self._local(self.window.start), self._local(self.window.end)
+                self._log(f"arming restored after restart (window {start_l:%a %H:%M}-{end_l:%H:%M})")
+                self._notify(
+                    "restart_restored",
+                    "Coffee maker still armed",
+                    f"The coffee station restarted and kept your arming for {start_l:%a %H:%M}-{end_l:%H:%M}. "
+                    "It brews only after you next get out of bed in that window.",
+                    level="passive",
+                    actions=("COFFEE_DISARM",),
+                )
+            else:
+                self._notify(
+                    "restart_disarmed",
+                    "Coffee maker disarmed",
+                    f"The coffee station restarted and the arming was not kept: {why_not}. Arm it again "
+                    "if the brewer is still prepared.",
+                    level="passive",
+                )
+        if previous.get("active"):
             self._notify(
                 "restart_disarmed",
                 "Coffee maker disarmed",
-                "The coffee station restarted, so the arming was cleared. Arm it again if the "
-                "brewer is still prepared.",
+                "The coffee station restarted during a brew, so the brew was stopped and nothing is armed.",
                 level="passive",
             )
         if self.plug == "on":
@@ -648,6 +732,13 @@ class CoffeeCore:
             self._transition(UNAVAILABLE, "; ".join(issues), now)
         elif self.state in ARMED_STATES:
             hard = self.station_issues(now, hard_only=True)
+            in_grace = (self.restored_at is not None
+                        and (now - self.restored_at).total_seconds() < self.cfg.startup_grace_s)
+            if hard and in_grace:
+                # Just restored after a restart: the Matter plug may still be
+                # reconnecting. Stay armed (brewing stays blocked) for the grace
+                # period; tick() re-checks afterwards.
+                return
             if hard and self._transition(UNAVAILABLE, "; ".join(hard), now):
                 self._notify("disarmed_unavailable", "Coffee maker disarmed",
                              f"Arming was cancelled because the station is unavailable: {'; '.join(hard)}.",
@@ -979,6 +1070,8 @@ class CoffeeCore:
             self.vacancy_since = None
             if self.state == WAITING:
                 self._transition(ARMED, "returned to bed before the vacancy debounce", now)
+            elif self.state == ARMED:
+                self._persist()  # keep the sleep-session start across a reboot
             return
         self.vacancy_since = now
         if previous is not True or self.state != ARMED:

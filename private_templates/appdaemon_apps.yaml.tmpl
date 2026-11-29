@@ -660,6 +660,10 @@ coffee_station:
   min_prior_occupancy_s: 3600
   max_arming_s: 64800
   max_auto_brews: 1
+  # Arming survives restarts under the safe-recovery rules in
+  # docs/coffee_station.md; a restore never brews by itself.
+  persist_arming: true
+  startup_grace_s: 300
   # Brewing profile and PROVISIONAL power thresholds - calibrate them against
   # a real brew trace before trusting them (docs/coffee_station.md).
   profile: thermal_carafe
