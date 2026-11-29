@@ -630,6 +630,11 @@ coffee_station:
   vacation_entities:
     - binary_sensor.planned_vacation_calendar
     - input_boolean.trip
+  # Guests present: anyone may start a supervised brew without arming
+  # (plug button, Home, dashboard, hold ON), even with the owner away.
+  guest_entities:
+    - input_boolean.guest_mode
+    - input_boolean.trip_guest_visit_active
   notify_service: notify/all
   dashboard_url: /db-coffee/coffee
   # feedback_light: light.kitchen_sink   # optional short flash on arm/ready
@@ -655,6 +660,12 @@ coffee_station:
   min_prior_occupancy_s: 3600
   max_arming_s: 64800
   max_auto_brews: 1
+  # Arming survives restarts under the safe-recovery rules in
+  # docs/coffee_station.md; a restore never brews by itself.
+  persist_arming: true
+  # A brief plug/telemetry outage (Matter blips, reboots) does not cancel
+  # an arming unless it lasts this long; brewing stays blocked meanwhile.
+  unavailable_grace_s: 300
   # Brewing profile and PROVISIONAL power thresholds - calibrate them against
   # a real brew trace before trusting them (docs/coffee_station.md).
   profile: thermal_carafe

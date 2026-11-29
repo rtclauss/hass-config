@@ -74,7 +74,7 @@
 
 ## Coffee Station
 - Use `docs/coffee_station.md` as the source of truth before changing `appdaemon/apps/coffee_station.py`, its `apps.yaml` block, `packages/coffee.yaml`, or `lovelace/dashboards/coffee.yaml`.
-- The AppDaemon app is the only thing that may turn the coffee maker ON; YAML automations may only switch it off. Never persist arming across restarts.
+- The AppDaemon app is the only thing that may turn the coffee maker ON; YAML automations may only switch it off. Arming may persist across restarts only under the safe-recovery rules in `docs/coffee_station.md` (owner decision 2026-11-28); a restored arming must never start a brew by itself.
 - Do not energize the real appliance from tests or automation runs. Test with `uv run --with pytest pytest tests/test_appdaemon_coffee_station.py tests/test_coffee_package.py`.
 
 ## Local Runtime Targets

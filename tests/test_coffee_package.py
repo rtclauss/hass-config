@@ -187,7 +187,13 @@ def test_dashboard_registered_and_stop_always_visible():
     arm = by_entity["input_button.coffee_arm"][0]
     assert set(arm["visibility"][0]["state"]) == {"idle", "ready", "cancelled"}
     brew = by_entity["input_button.coffee_brew_now"][0]
-    assert set(brew["visibility"][0]["state"]) == {"armed", "waiting_for_wakeup"}
+    armed_branch, guest_branch = brew["visibility"][0]["conditions"]
+    assert set(armed_branch["state"]) == {"armed", "waiting_for_wakeup"}
+    # Guests may brew from a resting state without arming.
+    resting, guest_any = guest_branch["conditions"]
+    assert set(resting["state"]) == {"idle", "ready", "cancelled"}
+    assert {c["entity"] for c in guest_any["conditions"]} == {
+        "input_boolean.guest_mode", "input_boolean.trip_guest_visit_active"}
     ack = by_entity["input_button.coffee_acknowledge_fault"][0]
     assert ack["visibility"][0]["state"] == "fault"
     pkg = _package()
