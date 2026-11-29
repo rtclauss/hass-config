@@ -178,14 +178,14 @@ DEFAULTS: dict[str, Any] = {
     "max_arming_s": 18 * 3600,
     "max_auto_brews": 1,
     "idle_threshold_w": 5.0,
-    "startup_timeout_s": 30,
+    "startup_timeout_s": 90,
     "heating_confirm_s": 10,
     "completion_debounce_s": 30,
-    "drainage_s": 90,
+    "drainage_s": 150,
     "max_energized_s": 12 * 60,
     "short_brew_s": 90,
     "typical_heating_s": 300,
-    "telemetry_stale_s": 120,
+    "telemetry_stale_s": 150,
     "liveness_max_age_s": 1800,
     "shutdown_confirm_s": 15,
     "shutdown_retries": 3,
@@ -197,6 +197,8 @@ DEFAULTS: dict[str, Any] = {
     "long_press_latch_s": 20,
     "stop_brew_when_away": True,
     "manual_activation_policy": "shutoff",  # or "supervise_if_home" (opt-in)
+    "allow_ui_override": True,
+    "ui_override_user_ids": [],
     "enforce_power_on_behavior": True,
     "descale_brews": 100,
     "descale_days": 90,
@@ -224,14 +226,14 @@ class CoffeeConfig:
     completion_threshold_w: float = 5.0
     idle_threshold_w: float = 5.0
     keep_warm_s: float = 0.0
-    startup_timeout_s: float = 30
+    startup_timeout_s: float = 90
     heating_confirm_s: float = 10
     completion_debounce_s: float = 30
-    drainage_s: float = 90
+    drainage_s: float = 150
     max_energized_s: float = 720
     short_brew_s: float = 90
     typical_heating_s: float = 300
-    telemetry_stale_s: float = 120
+    telemetry_stale_s: float = 150
     liveness_max_age_s: float = 1800
     has_liveness: bool = False
     has_power_on_behavior: bool = False
@@ -245,6 +247,8 @@ class CoffeeConfig:
     long_press_latch_s: float = 20
     stop_brew_when_away: bool = True
     manual_activation_policy: str = "shutoff"
+    allow_ui_override: bool = True
+    ui_override_user_ids: tuple[str, ...] = ()
     enforce_power_on_behavior: bool = True
     descale_brews: int = 100
     descale_days: float = 90
@@ -265,7 +269,8 @@ class CoffeeConfig:
         for key, value in PROFILES[profile_name].items():
             merged[key] = args.get(key, value)
         cfg = cls()
-        skip = {"weekday_window", "weekend_window", "weekend_days", "has_liveness", "has_power_on_behavior"}
+        skip = {"weekday_window", "weekend_window", "weekend_days", "has_liveness", "has_power_on_behavior",
+                "ui_override_user_ids"}
         int_fields = {"max_auto_brews", "shutdown_retries", "descale_brews"}
         for name in cls.__dataclass_fields__:
             if name in skip or name not in merged:
@@ -284,6 +289,7 @@ class CoffeeConfig:
         cfg.weekday_window = tuple(_parse_hhmm(v) for v in merged["weekday_window"])  # type: ignore[assignment]
         cfg.weekend_window = tuple(_parse_hhmm(v) for v in merged["weekend_window"])  # type: ignore[assignment]
         cfg.weekend_days = tuple(int(d) for d in merged["weekend_days"])
+        cfg.ui_override_user_ids = tuple(str(u) for u in (merged.get("ui_override_user_ids") or []))
         cfg.has_liveness = bool(args.get("liveness_entities"))
         cfg.has_power_on_behavior = bool(args.get("power_on_behavior_entity"))
         cfg.validate()
@@ -1161,7 +1167,10 @@ class CoffeeCore:
         if last_descale is not None:
             self.last_descale = last_descale
 
-    def on_plug(self, state: str | None, now: datetime) -> None:
+    def on_plug(self, state: str | None, now: datetime, user_id: str | None = None) -> None:
+        """Plug state change. ``user_id`` is the Home Assistant user whose action
+        switched it (the state's context), or None for the plug button, the Eve
+        app, HomeKit or an integration."""
         now = _utc(now)
         previous = self.plug
         if state == previous:
@@ -1192,7 +1201,7 @@ class CoffeeCore:
                             "The coffee maker plug came back on after a power or network interruption "
                             "and was switched off. Check the plug's power-on behavior is OFF.", now)
                 return
-            self._manual_activation(now)
+            self._manual_activation(now, user_id)
             return
         # state == "off"
         self._check_shutdown(now)
@@ -1204,7 +1213,7 @@ class CoffeeCore:
                              level="passive")
         self._recover_or_degrade(now)
 
-    def _manual_activation(self, now: datetime) -> None:
+    def _manual_activation(self, now: datetime, user_id: str | None = None) -> None:
         allowed_state = self.state in (IDLE, ARMED, WAITING, READY, CANCELLED) and self.shutdown is None
         owner_policy = (
             self.cfg.manual_activation_policy == "supervise_if_home"
@@ -1218,14 +1227,34 @@ class CoffeeCore:
         issues = self.station_issues(now)
         # Guest mode: guests may switch the coffee maker on any time (plug
         # button, Home, dashboard); it runs as a fully supervised brew.
-        if allowed_state and (owner_policy or self.guests) and not issues:
-            source = "manual plug activation (guest mode)" if self.guests else "manual plug activation"
+        # Owner override (owner request 2026-11-29): switching the plug on from
+        # the Home Assistant UI/app/API carries the HA user in its context. That
+        # is a deliberate, authenticated request, so it runs as a supervised brew
+        # without arming or presence - but never past a fault or the device
+        # safety prerequisites above.
+        ui_override = (
+            self.cfg.allow_ui_override
+            and user_id is not None
+            and (not self.cfg.ui_override_user_ids or user_id in self.cfg.ui_override_user_ids)
+        )
+        permitted = owner_policy or self.guests or ui_override
+        if allowed_state and permitted and not issues:
+            if ui_override and not self.guests:
+                source = "Home Assistant (owner override)"
+            elif self.guests:
+                source = "manual plug activation (guest mode)"
+            else:
+                source = "manual plug activation"
             self._log(f"{source}: supervising as a manual brew", "WARNING")
             self._start_brew(source, now, automatic=False, plug_already_on=True, guest=self.guests)
             return
         self.request_shutdown("unexpected manual activation", now)
-        why = (f" because the station is not ready: {'; '.join(issues)}"
-               if issues and (owner_policy or self.guests) else " for safety")
+        if issues and permitted:
+            why = f" because the station is not ready: {'; '.join(issues)}"
+        elif self.state == FAULT and permitted:
+            why = f" because a fault is latched ({self.fault_reason})"
+        else:
+            why = " for safety"
         self._notify("manual_shutoff", "Coffee maker switched off",
                      f"The coffee maker plug was switched on outside the coffee station and was switched "
                      f"off{why}.", tag=TAG_FAULT, level="time-sensitive")
@@ -1710,7 +1739,14 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
             self._run_effects()
 
     def _cb_plug(self, entity, attribute, old, new, kwargs) -> None:
-        self._guard(self.core.on_plug, new if new in ("on", "off") else None, self._now())
+        self._guard(self.core.on_plug, new if new in ("on", "off") else None, self._now(),
+                    self._context_user(entity) if new == "on" else None)
+
+    def _context_user(self, entity_id: str) -> str | None:
+        """The HA user behind the entity's current state, if any."""
+        data = self._entity(entity_id)
+        context = (data or {}).get("context") or {}
+        return context.get("user_id") or None
 
     def _cb_power(self, entity, attribute, old, new, kwargs) -> None:
         self._guard(self.core.on_power, parse_float(new), self._now())
@@ -1924,7 +1960,7 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
                                           {"friendly_name": "Coffee next wake-up window",
                                            "device_class": "timestamp", "icon": "mdi:weather-sunset-up",
                                            "window_end": _iso(snap["window_end"])}),
-            "sensor.coffee_brew_progress": (progress if progress is not None else "unknown",
+            "sensor.coffee_brew_progress": (str(progress) if progress is not None else "unknown",
                                             {"friendly_name": "Coffee brew progress",
                                              "unit_of_measurement": "%",
                                              "icon": "mdi:progress-check" if progress == 100

@@ -54,6 +54,12 @@ class Sim:
         args = {
             "liveness_entities": ["sensor.coffee_maker_voltage"],
             "power_on_behavior_entity": "select.coffee_maker_power_on_behavior",
+            # The scenario tests below were written for these timings; the
+            # production defaults (calibrated 2026-11-29) are exercised by
+            # test_production_defaults_survive_the_eve_60s_power_cadence.
+            "startup_timeout_s": 30,
+            "drainage_s": 90,
+            "telemetry_stale_s": 120,
             **cfg_args,
         }
         self.cfg = cs.CoffeeConfig.from_args(args)
@@ -1531,3 +1537,119 @@ def test_guest_plug_on_still_checks_device_safety_prerequisites():
     sim._process()
     sim.plug("on")
     assert sim.core.brew is None and sim.plug_commands[-1] == "off"
+
+
+# ---------------------------------------------------------------------------
+# Owner override from the Home Assistant UI (owner request 2026-11-29)
+# ---------------------------------------------------------------------------
+
+OWNER = "0123456789abcdef0123456789abcdef"
+
+
+def ui_on(sim, user=OWNER):
+    sim.core.on_plug("on", sim.now, user_id=user)
+    sim._process()
+
+
+def test_ui_plug_on_is_an_owner_override_brew():
+    sim = Sim(local(2026, 11, 29, 8, 0)).start()  # morning: arming would be refused
+    ui_on(sim)
+    assert sim.state == cs.STARTING
+    assert sim.core.brew.source == "Home Assistant (owner override)"
+    assert sim.plug_commands == [], "not switched back off"
+    sim.power(BREW_W)
+    sim.advance(10)
+    full_brew(sim)
+    assert sim.state == cs.READY
+
+
+def test_ui_override_needs_no_presence_or_arming():
+    sim = Sim(local(2026, 11, 29, 8, 0)).start(home=False, vacation=True)
+    ui_on(sim)
+    assert sim.state == cs.STARTING
+
+
+def test_non_ui_plug_on_is_still_switched_off():
+    sim = Sim(local(2026, 11, 29, 8, 0)).start()
+    sim.plug("on")  # plug button / Eve app / HomeKit: no HA user in context
+    assert sim.state == cs.IDLE
+    assert sim.plug_commands == ["off"]
+
+
+def test_ui_override_still_respects_faults_and_device_prerequisites():
+    sim = Sim(local(2026, 11, 29, 8, 0)).start(previous={"state": "fault", "fault_reason": "short_brew"})
+    sim.plug_follows = True
+    ui_on(sim)
+    assert sim.core.brew is None and sim.plug_commands[-1] == "off"
+    assert "fault is latched" in [n for n in sim.notifications if n["kind"] == "manual_shutoff"][-1]["message"]
+    sim = Sim(local(2026, 11, 29, 8, 0)).start(pob="previous")
+    ui_on(sim)
+    assert sim.core.brew is None and sim.plug_commands[-1] == "off"
+
+
+def test_ui_override_can_be_limited_or_disabled():
+    sim = Sim(local(2026, 11, 29, 8, 0), ui_override_user_ids=["someone-else"]).start()
+    ui_on(sim)
+    assert sim.plug_commands == ["off"]
+    sim = Sim(local(2026, 11, 29, 8, 0), ui_override_user_ids=[OWNER]).start()
+    ui_on(sim)
+    assert sim.state == cs.STARTING
+    sim = Sim(local(2026, 11, 29, 8, 0), allow_ui_override=False).start()
+    ui_on(sim)
+    assert sim.plug_commands == ["off"]
+
+
+def test_adapter_reads_the_ha_user_from_the_state_context(monkeypatch, tmp_path):
+    app = make_adapter(monkeypatch, tmp_path, HEALTHY)
+    app.get_state = Mock(side_effect=lambda entity_id, attribute=None: {
+        "state": "on", "context": {"id": "x", "parent_id": None, "user_id": OWNER}})
+    assert app._context_user("switch.coffee_maker") == OWNER
+    app.get_state = Mock(side_effect=lambda entity_id, attribute=None: {
+        "state": "on", "context": {"id": "x", "parent_id": None, "user_id": None}})
+    assert app._context_user("switch.coffee_maker") is None
+
+
+def test_published_states_are_never_falsy(monkeypatch, tmp_path):
+    """AppDaemon's set_state drops a falsy state (0 progress at `starting`),
+    which HA rejects with 400 (seen live 2026-11-29). Every published state
+    must be a non-empty string."""
+    app = make_adapter(monkeypatch, tmp_path, HEALTHY)
+    app._cb_button("input_button.coffee_arm", "state", "a", "b", {"kind": "arm"})
+    app._cb_button("input_button.coffee_brew_now", "state", "a", "b", {"kind": "brew_now"})
+    assert app.core.state == cs.STARTING
+    states = {c.args[0]: c.kwargs["state"] for c in app.set_state.call_args_list}
+    assert states["sensor.coffee_brew_progress"] == "0"
+    assert all(isinstance(v, str) and v for v in states.values()), states
+
+
+def test_production_defaults_survive_the_eve_60s_power_cadence():
+    """Replays the 2026-11-29 trace shape with the production defaults: the
+    Eve plug reports power only every ~60 s, so the first heating report can
+    arrive ~55 s after switch-on, and the drop to 0 W ~60 s after the element
+    stops. With the old 30 s start check this faulted twice that morning."""
+    defaults = cs.CoffeeConfig.from_args({})
+    assert defaults.startup_timeout_s == 90
+    assert defaults.drainage_s == 150
+    assert defaults.telemetry_stale_s == 150
+    sim = Sim(local(2026, 11, 29, 8, 0), startup_timeout_s=defaults.startup_timeout_s,
+              drainage_s=defaults.drainage_s, telemetry_stale_s=defaults.telemetry_stale_s)
+    sim.start()
+    sim.core.on_plug("on", sim.now, user_id="owner")  # UI override, like the morning test
+    sim._process()
+    assert sim.state == cs.STARTING
+    sim.advance(55)  # no power report yet (voltage keeps telemetry fresh)
+    assert sim.state == cs.STARTING
+    for _ in range(6):  # ~6 min of heating, one power report per minute
+        sim.power(1370.0)
+        sim.advance(60)
+    assert sim.state == cs.BREWING
+    sim.power(0.0)  # the report that the element stopped
+    sim.advance(30)
+    assert sim.state == cs.DRAINING
+    assert sim.plug_commands[-1] == "off"
+    sim.advance(149)
+    assert sim.state == cs.DRAINING
+    sim.advance(1)
+    assert sim.state == cs.READY
+    record = [e[1] for e in sim.effects if e[0] == "record_brew"][-1]
+    assert record["success"] and 300 <= record["heating_s"] <= 420

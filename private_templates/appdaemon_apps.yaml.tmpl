@@ -671,14 +671,17 @@ coffee_station:
   profile: thermal_carafe
   heating_threshold_w: 500
   idle_threshold_w: 5
-  startup_timeout_s: 30
+  # Calibrated from the 2026-11-29 brew trace: the Eve plug reports power
+  # only every ~60 s (even a 1370 W -> 0 W drop), heating is ~1370 W / 11.5 A
+  # for ~6 min, and the basket drips ~2-3 min after the element stops.
+  startup_timeout_s: 90
   heating_confirm_s: 10
   completion_debounce_s: 30
-  drainage_s: 90
+  drainage_s: 150
   max_energized_s: 720
   short_brew_s: 90            # KBGT minimum recommended brew (4 cups) heats ~2 min
   typical_heating_s: 300       # KBGT: full carafe in 4-6 min (owner manual)
-  telemetry_stale_s: 120       # voltage reports ~every 84 s (median); calibrate from a brew
+  telemetry_stale_s: 150       # > two missed 60 s power reports
   liveness_max_age_s: 1800
   shutdown_confirm_s: 15
   shutdown_retries: 3          # ~60 s before the critical alert (Eve power can lag OnOff)
@@ -686,6 +689,9 @@ coffee_station:
   # is switched straight back off. supervise_if_home lets it run supervised
   # but bypasses one-time arming - opt in only deliberately.
   manual_activation_policy: shutoff
+  # Owner override: a plug-on from the Home Assistant UI/app/API (an HA user
+  # in the state context) runs as a supervised brew without arming.
+  allow_ui_override: true
   stop_brew_when_away: true
   # Descale interval from the Moccamaster owner manual: every 100 cycles or
   # at least every three months (shorten for hard water).
