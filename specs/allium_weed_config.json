@@ -1555,6 +1555,28 @@
     {
       "spec": "specs/private_runtime_config.allium",
       "implementation_paths": [
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-  startup_timeout_s: 30",
+        "+  # Calibrated from the 2026-11-29 brew trace: the Eve plug reports power",
+        "+  # only every ~60 s (even a 1370 W -> 0 W drop), heating is ~1370 W / 11.5 A",
+        "+  # for ~6 min, and the basket drips ~2-3 min after the element stops.",
+        "+  startup_timeout_s: 120         # first power report seen ~77 s after switch-on",
+        "-  drainage_s: 90",
+        "+  drainage_s: 150",
+        "-  telemetry_stale_s: 120       # voltage reports ~every 84 s (median); calibrate from a brew",
+        "+  telemetry_stale_s: 150       # > two missed 60 s power reports",
+        "+  # Owner override: a plug-on from the Home Assistant UI/app/API (an HA user",
+        "+  # in the state context) runs as a supervised brew without arming.",
+        "+  allow_ui_override: true"
+      ],
+      "classification": "non-private app config",
+      "reason": "Issue #1256 (https://github.com/rtclauss/hass-config/issues/1256): coffee_station calibration from the 2026-11-29 brew trace (startup_timeout_s 120, telemetry_stale_s 150, drainage_s 150, because the Eve plug reports power only every ~60 s) and the owner-requested allow_ui_override setting. Numeric settings, comments and a boolean only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact changed lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
         "scripts/render_private_config.py"
       ],
       "allowed_changed_line_patterns": [

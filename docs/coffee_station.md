@@ -61,10 +61,10 @@ stateDiagram-v2
     waiting_for_wakeup --> starting: vacant 5 min, rechecks pass
     armed --> starting: hold ON (brew now)
     starting --> brewing: power ≥ 500 W for 10 s
-    starting --> fault: no heating in 30 s
+    starting --> fault: no heating in 120 s
     brewing --> draining: power < completion threshold for 30 s (plug off)
     brewing --> fault: short brew / max runtime / stale telemetry / plug unavailable
-    draining --> ready: 90 s drainage AND plug confirmed off
+    draining --> ready: 150 s drainage AND plug confirmed off
     armed --> cancelled: OFF, left home, vacation, expiry, unavailable
     waiting_for_wakeup --> cancelled
     starting --> cancelled: OFF / plug switched off externally / left home
@@ -197,6 +197,50 @@ Safety properties of a restore:
 `persist_arming: false` restores the old behavior, where every restart
 disarms.
 
+## Calibration (measured 2026-11-29)
+
+The first real brew was a full reservoir on the KBGT. The raw trace is kept
+outside the repo in `~/coffee-calibration/`.
+
+| Measured | Value | Setting |
+| --- | --- | --- |
+| Heating power | 1368-1372 W, 11.48 A at ~119.4 V | `heating_threshold_w` 500 (wide margin) |
+| Heating time | ~6 min | `typical_heating_s` 300, `short_brew_s` 90 |
+| **Eve power report cadence** | **every ~60 s**, even for a 1370 W -> 0 W drop | `startup_timeout_s` **120** (was 30; the first report arrived ~77 s after switch-on in the second brew), `telemetry_stale_s` **150** (was 120) |
+| Eve energy report cadence | every ~30 s, in 10 Wh steps | - |
+| Basket drip after the element stops | ~2-3 min | `drainage_s` **150** (was 90) |
+
+The station detects completion 30-90 s after the element actually stops: the
+next 60 s power report plus the 30 s debounce. "Coffee is ready" therefore
+arrives about 3-4 minutes after heating ends, just after the dripping stops.
+
+**Power reporting fault and fix.** After the plug was first commissioned, its
+Matter `ActivePower` and `ActiveCurrent` readings never reported, although
+voltage and energy did. Every brew then faulted as `failed_to_start` with the
+element actually heating (energy rose ~10 Wh in 30 s). The safety logic failed
+safe as intended.
+- A Matter re-interview did not fix it.
+- Removing the plug, factory-resetting it and re-adding it did. Eve firmware
+  3.5.0 moved to the standard Matter energy model, and other users report the
+  same re-add requirement.
+
+If power ever goes silent again, re-add the plug and redo the entity renames.
+
+## Owner override from the Home Assistant UI
+
+The owner asked for this on 2026-11-29. Switching the plug on from the Home
+Assistant UI, the Companion app or the API puts the acting HA user into the
+state's context. The app treats that as a deliberate, authenticated request
+and runs it as a supervised brew. No arming, presence or morning window is
+needed.
+- **Without an HA user:** a plug-on from the Eve app, HomeKit or the plug's
+  own button carries no HA user, so it is still switched straight back off.
+- **Faults and prerequisites still apply.** A latched fault and the device
+  prerequisites (power-on behavior OFF, fresh telemetry) still block the
+  brew. The notice then says why.
+- **Configuration:** `allow_ui_override` (default `true`). The optional
+  `ui_override_user_ids` limits the override to specific HA users.
+
 ## Guest mode
 
 The owner asked on 2026-11-28 to "allow coffee maker to turn on anytime when
@@ -217,7 +261,7 @@ still applies to a guest's brew:
 - a latched fault and an unavailable plug still block
 - power-on behavior must still be OFF
 - telemetry must be fresh
-- heating must be confirmed within 30 s
+- heating must be confirmed within the start check (120 s)
 - the 12-minute limit, confirmed shutdown, the stuck-relay check, and the
   AppDaemon-independent YAML stop path and watchdog all still apply.
 
@@ -255,10 +299,10 @@ still applies to a guest's brew:
 | Heating threshold | 500 W | 500 W |
 | Completion threshold | 5 W | 150 W (plate cycling counts as "not heating") |
 | Idle threshold (shutdown confirmed, pre-brew) | 5 W | 5 W |
-| Startup confirmation timeout | 30 s | 30 s |
+| Startup confirmation timeout | 120 s | 120 s |
 | Minimum confirmed heating | 10 s | 10 s |
 | Completion debounce | 30 s | 30 s |
-| Drainage after heating | 90 s | 90 s |
+| Drainage after heating | 150 s | 150 s |
 | Max energized (app) | 12 min | 12 min (+ keep-warm when used) |
 | Short-brew threshold | 90 s (a 4-cup minimum brew heats ~2 min) | 90 s |
 | Typical heating (progress estimate) | 300 s (full carafe 4–6 min) | 300 s |
@@ -283,7 +327,7 @@ going unavailable, and manual plug activation.
     tomorrow's coffee.
   * Hard issues cancel an arming: the plug or power sensor unavailable, or
     power-on behavior known and not OFF.
-  * While energized, a 120 s gap with no power or voltage update
+  * While energized, a 150 s gap with no power or voltage update
     (`telemetry_stale_s`) faults and switches off.
   * AppDaemon only sees state *changes*, so a plug re-sending an identical
     value is invisible to it. Calibrate `telemetry_stale_s` from a real
@@ -605,7 +649,8 @@ Stay with the brewer for every step.
   Matter.
 * The RODRET hold-repeat behavior (the Z2M docs list one `brightness_move_*`
   plus `brightness_stop`).
-* Matter power-report cadence during steady heating (sets `telemetry_stale_s`).
+* ~~Matter power-report cadence during heating~~: measured 2026-11-29, see *Calibration*.
+* ~~Whether the KBGT starts when the plug powers it with its switch already ON~~: it does (2026-11-29).
 
 ## Future expansion
 
