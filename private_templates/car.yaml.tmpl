@@ -953,6 +953,13 @@ automation:
             conditions:
               - condition: trigger
                 id: serviced
+              # Removing the button entity fires its state trigger with no new
+              # state, which `not_to` cannot exclude; that must never reset the
+              # recorded service. A real press always has a new state.
+              - alias: A real press or the push action, not entity removal
+                condition: template
+                value_template: >-
+                  {{ trigger.platform != 'state' or trigger.to_state is not none }}
             sequence:
               - if:
                   - condition: not
@@ -1122,6 +1129,8 @@ input_number:
     mode: box
     unit_of_measurement: mi
     icon: mdi:tire
+  # `initial:` re-applies at every startup, so the interval is owned here:
+  # change it in this file, not only in the UI, or a restart reverts it.
   tesla_tire_rotation_interval_mi:
     name: Tesla tire rotation interval
     initial: 6250
