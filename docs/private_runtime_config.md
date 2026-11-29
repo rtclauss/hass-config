@@ -24,6 +24,18 @@ values. CI validates the committed manifest and
 must contain only synthetic values. The media package is the first manifest
 target.
 
+### Synthetic renders in local test runs
+
+`tests/conftest.py` renders every manifest target from
+`examples/private_values.example.json` when pytest starts. It records the
+SHA-256 of each file it writes in the pytest cache and, on later runs, replaces
+an output only while its content still matches that hash. A template change from
+a pull or branch switch therefore refreshes the synthetic render, while real
+renders and hand edits are never replaced. Unrecorded outputs that already
+match the synthetic render are adopted. Any other output that differs is left in
+place and listed at the end of the run. If a listed file is a leftover synthetic
+render and not a real private render, delete it and re-run (refs #1270).
+
 ### Contract validation
 
 Run `python3 scripts/allium_weed_check.py --require-allium` for language checks.
