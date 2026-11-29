@@ -1530,6 +1530,21 @@
       ],
       "classification": "non-privacy automation consolidation and alert-delivery fix",
       "reason": "PR #1264 (https://github.com/rtclauss/hass-config/pull/1264, issue #1259) consolidates the seven Uplift desk automations into one priority-ordered uplift_desk_policy automation, and merges the NWS tornado/generic/legacy-Pushbullet pushes into one notify_weather_alert on notify.all that pushes every new alert ID (Codex P1s on #1264). No new @@PRIVATE placeholder keys are added (only the existing owner_person_slug and presence_person_slug are reused); three mobile_notify_service_01/02 uses are removed; no literal private value, rendered output, or secret is introduced. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+  # Guests present: anyone may start a supervised brew without arming",
+        "+  # (plug button, Home, dashboard, hold ON), even with the owner away.",
+        "+  guest_entities:",
+        "+    - input_boolean.guest_mode",
+        "+    - input_boolean.trip_guest_visit_active"
+      ],
+      "classification": "non-private app config",
+      "reason": "Issue #1256 (https://github.com/rtclauss/hass-config/issues/1256): adds the coffee_station guest_entities list (input_boolean.guest_mode, input_boolean.trip_guest_visit_active) and its comment so guests may start a supervised brew without arming (owner request 2026-11-28). Public helper entity ids only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact added lines are allowed."
     }
   ]
 }
