@@ -35,6 +35,13 @@ device can require a new action even when the total count stays the same.
   A latch stops cloud blips, restarts, and the 10:00 recheck from re-alerting.
   Emptying the drawer or topping up the litter clears the latch and removes the
   phone notification by tag, without a new push.
+- The Tesla tire rotation reminder (`car`, `tire_rotation`) counts from the
+  odometer reading at the last recorded rotation or replacement
+  (`input_number.tesla_tire_service_odometer`), not from multiples of the
+  interval, so new tires restart the count. It pushes once per cycle with a
+  latch and a 09:00 recheck. Pressing `input_button.tesla_tires_serviced`, or
+  Rotated on the push, records the current odometer. That removes the phone
+  notification by tag without a new push.
 - Smart Cat (`smartcat`) pushes when a cat shows a new kind of pattern change
   (visits, a long visit, weight) and when it suspects a cat it does not know.
   A changed number on an existing change does not re-alert; startup and reloads

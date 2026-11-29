@@ -71,7 +71,7 @@ transport housekeeping, not debug alerts to remove.
 | Litter-Robot bag / litter (`litter_robot`) | 3 | Waste drawer at threshold or drawer-full status, or litter level low | Once-per-cycle latch with daily recheck; recovery clears by tag; drawer and litter-box buttons |
 | Cat pattern change / new cat (`smartcat`) | 2 or 3 | A cat's visits, visit length or weight changed from its baseline, or weigh-ins show an unknown cat | Push only for a newly appearing kind; ignore unavailable/unknown transitions; recovery and adding the cat clear by tag; insight/weight and details buttons |
 | Mouse caught (`mouse_trap`) | 3 | Trap needs checking/emptying | Reset counter is not the same task; provide trap/counter details and separate emptying from lifetime count |
-| Tire rotation (`car`) | 3 | Rotation is actually due | Add mileage/service information and completion state in a follow-up |
+| Tire rotation (`car`) | 3 | Rotation is actually due, counted from the last recorded service | Counts from the recorded rotation/replacement odometer; once-per-cycle latch with 09:00 recheck; Rotated button and input button record the service and clear by tag; tire status link |
 | 3D print complete (`octoprint`) | 3 or 4 | Print is ready for collection and owner can act | Add printer link; do not repeat normal completion as a fault |
 | Vacuum stalled (`AppDaemon`) | 3 | Robot needs physical help | Already has image/dashboard link; prioritize this over automatic retries and guest-veto skips |
 | Vacuum map decision / failed apply (`vacuum_map_guard`) | 3 | Owner choice is required or automatic keep failed | Already has Accept / Keep; add robot destination for a failed apply |
