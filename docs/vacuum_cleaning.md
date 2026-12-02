@@ -88,6 +88,16 @@ and never credit a run during which `vacuum_return_home` or `vacuum_dock_all_rob
 fired. `kind: mop_only` on the dispatcher runs just the mop pass; it is only for a caller
 that has confirmed the floor's vacuum pass already completed.
 
+A dock is not always the end of a run. With auto-empty mode `high_frequency` the X40
+returns mid-sweep to empty its bin: the vacuum entity reads `docked` for ~15 s while
+`task_status` stays `cleaning`, then it resumes. Between 2026-11-23 (when the mode was
+changed by accident in the vendor app) and 2026-12-02 this ended every vacuum pass at
+the first mid-run empty, so no pass was credited and every mop was skipped.
+`x40_ultra_wait_until_docked` therefore only returns once a dock settles: `task_status`
+leaves `cleaning`, or the robot stays docked for 3 min (an arrival or dock-all return).
+If the robot leaves the dock again, it keeps waiting, within one 6 h budget for the
+whole run. Auto-empty mode was set back to `standard` on 2026-12-02.
+
 ## Known limitation: external (non-HA) runs
 
 The deterministic X40 flow disables CleanGenius, selects a cleaning mode, runs,
