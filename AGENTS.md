@@ -69,7 +69,7 @@
 ## Notifications
 - Use `docs/notification_policy.md` as the source of truth before adding or changing push notifications, persistent notices, notification buttons/links, or their routing. `docs/notification_audit.md` classifies the remaining producers and follow-ups.
 - Push only when a task needs attention. Routine reports, successful automatic actions, and changing measurements stay in Home Assistant; recoveries update the original alert silently instead of sending a new one.
-- Buttons and tap targets open relevant status (`url` for Apple, `clickAction` for Android); do not link a safety alert to a control whose dialog makes the wrong action one tap away.
+- Every phone push sets `url` (Apple) and `clickAction` (Android) to the same Home Assistant path for the relevant page, device, or entity. Buttons are `URI` status links or actions with a `mobile_app_notification_action` handler; device commands go through `packages/notification_actions.yaml` and only close, lock, or shut off. Do not link a safety alert to a control whose dialog makes the wrong action one tap away.
 - Test with `uv run --with pytest pytest tests/test_actionable_notifications.py`.
 
 ## Coffee Station

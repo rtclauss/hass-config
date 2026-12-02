@@ -1012,3 +1012,14 @@ def test_sync_script_excludes_watchdog_state_files():
     config = SYNC_SCRIPT_PATH.read_text(encoding="utf-8")
     assert ".rtlsdr_watchdog_state.json" in config
     assert ".last_host_reboot" in config
+
+
+def test_notices_open_the_rtlamr2mqtt_app_on_both_platforms(monkeypatch, tmp_path):
+    _, app = _make_app(monkeypatch, tmp_path)
+
+    app._notify("RTL-SDR reader stuck", "No readings")
+
+    data = app.call_service.call_args.kwargs["data"]
+    assert data["url"] == data["clickAction"] == f"/hassio/addon/{app.addon_slug}/info"
+    button, = data["actions"]
+    assert button == {"action": "URI", "title": "App logs", "uri": f"/hassio/addon/{app.addon_slug}/logs"}

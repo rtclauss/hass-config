@@ -140,9 +140,9 @@ when its condition is false or already handled:
 4. **Task-free persistent clutter:** blind diagnostics and vacuum completion were
    present alongside real maintenance work. Separate these from the maintenance
    list so the necessary work remains visible.
-5. **Misleading existing button:** Z2M's button titled "Z2M failed" handles
-   `REBOOT_Z2M_COUNTER`, which resets a recovery counter. It is not a cancel-host-
-   restart action. Rename it to its actual effect before presenting it as a fix.
+5. **Misleading existing button (fixed 2026-11-29):** Z2M's button titled "Z2M
+   failed" handles `REBOOT_Z2M_COUNTER`, which resets a recovery counter. It is
+   not a cancel-host-restart action. It is now titled "Reset recovery counter".
 
 ## Current task relevance at the audit snapshot
 
@@ -158,6 +158,26 @@ when its condition is false or already handled:
 
 These are reported states at one point in time, not verified physical outcomes or
 permanent facts. They must not become hardcoded notification suppressions.
+
+## Routing pass (2026-11-29)
+
+Every push now opens a relevant page or entity; see the routing contract in
+[notification_policy.md](notification_policy.md). Findings from that pass:
+
+- Live Activities for the vacuum, washer, and dryer opened `/lovelace/0`, the
+  auto-generated default dashboard. They now open their own machine.
+- `send_nest_airport_home_eta` passed its destination as the string
+  `url:"..."` rather than a mapping, so the app received none. Fixed.
+- The main-level Valetudo robot's map-guard topics (`valetudo/mainlevel/...`)
+  have no Home Assistant vacuum entity; those notices open the MQTT integration
+  page. Confirm whether that robot still exists before relying on the guard.
+- `switch.christmas_tree` is not currently registered (seasonal). Tree notices
+  open whichever tree entity is reported, else the power script.
+- `binary_sensor.octoprint_printing` was unavailable at the time of the pass.
+- Routine pushes the audit marks for quieting (trip/vacation/curling/welcome
+  messages) received destinations, not removal. Quieting them is still
+  separate work.
+- Phone-side taps and buttons have not been exercised on a real notification.
 
 ## Implementation boundary
 

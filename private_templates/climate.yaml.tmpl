@@ -244,6 +244,8 @@ automation:
               You only have {{ on_hand }} 16x25x1 air filters at home. How many did you buy?
             {%- endif %}
           data:
+            url: "/?more-info-entity-id=input_number.air_filters_at_home"
+            clickAction: "/?more-info-entity-id=input_number.air_filters_at_home"
             actions:
               - action: "BOUGHT_AIR_FILTERS"
                 title: "Purchased air filters"
@@ -511,6 +513,8 @@ automation:
                   data:
                     tag: window-climate-open
                     persistent: true
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
                     actions:
                       - action: WINDOW_CLIMATE_PAUSE
                         title: Pause climate
@@ -524,6 +528,9 @@ automation:
                         authenticationRequired: false
                         destructive: false
                         behavior: default
+                      - action: URI
+                        title: Open windows
+                        uri: "/?more-info-entity-id=binary_sensor.any_window_open"
           - conditions:
               - condition: trigger
                 id: followup
@@ -538,6 +545,8 @@ automation:
                   data:
                     tag: window-climate-open
                     persistent: true
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
                     actions:
                       - action: WINDOW_CLIMATE_PAUSE
                         title: Pause climate
@@ -551,6 +560,9 @@ automation:
                         authenticationRequired: false
                         destructive: false
                         behavior: default
+                      - action: URI
+                        title: Open windows
+                        uri: "/?more-info-entity-id=binary_sensor.any_window_open"
 
   - id: window_climate_resume_prompt
     alias: window_climate_resume_prompt
@@ -597,6 +609,8 @@ automation:
                   data:
                     tag: window-climate-resume
                     persistent: true
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
                     actions:
                       - action: WINDOW_CLIMATE_RESUME
                         title: Resume climate
@@ -610,6 +624,9 @@ automation:
                         authenticationRequired: false
                         destructive: false
                         behavior: default
+                      - action: URI
+                        title: Thermostat
+                        uri: "/?more-info-entity-id=climate.my_ecobee"
           - conditions:
               - condition: trigger
                 id: followup
@@ -624,6 +641,8 @@ automation:
                   data:
                     tag: window-climate-resume
                     persistent: true
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
                     actions:
                       - action: WINDOW_CLIMATE_RESUME
                         title: Resume climate
@@ -637,6 +656,9 @@ automation:
                         authenticationRequired: false
                         destructive: false
                         behavior: default
+                      - action: URI
+                        title: Thermostat
+                        uri: "/?more-info-entity-id=climate.my_ecobee"
 
 # Implemented in Schedy
 # - id: turn_off_nest_when_windows_open

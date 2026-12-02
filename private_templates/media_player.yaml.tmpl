@@ -688,6 +688,16 @@ automation:
                 has been unavailable for 30+ minutes and a config-entry reload did not
                 recover it. Check the speaker for a red status LED — it likely needs a
                 physical power-cycle (unplug ~10s, plug back in).
+              data:
+                # Tap opens the speaker's device page (its integration, entities, and logbook).
+                url: &sonos_device_url >-
+                  {{ ('/config/devices/device/' ~ device_id(trigger.entity_id))
+                     if device_id(trigger.entity_id) else '/?more-info-entity-id=' ~ trigger.entity_id }}
+                clickAction: *sonos_device_url
+                actions:
+                  - action: URI
+                    title: Speakers
+                    uri: "/@@PRIVATE:owner_person_slug@@-new-mushroom/media-players"
 
   - id: bedtime_music_homekit_trigger
     alias: "Bedtime Music — HomeKit trigger"

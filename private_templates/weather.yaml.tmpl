@@ -172,6 +172,9 @@ automation:
                     Rain is expected near the parked Tesla within the next two hours. Home
                     Assistant is closing the open windows using the vehicle's current location
                     forecast.
+                  data:
+                    url: "/?more-info-entity-id=cover.@@PRIVATE:vehicle_entity_slug@@_windows"
+                    clickAction: "/?more-info-entity-id=cover.@@PRIVATE:vehicle_entity_slug@@_windows"
       - action: cover.close_cover
         target:
           entity_id: cover.@@PRIVATE:vehicle_entity_slug@@_windows
@@ -384,6 +387,8 @@ automation:
               data:
                 tag: tornado-warning
                 persistent: true
+                url: "/?more-info-entity-id=sensor.nws_alerts"
+                clickAction: "/?more-info-entity-id=sensor.nws_alerts"
                 ttl: 0
                 priority: high
                 channel: alarm_stream
@@ -411,6 +416,8 @@ automation:
                 message: "{{ alert_message }}"
                 data:
                   tag: "nws-{{ (repeat.item.ID | default('alert', true) | string)[:12] }}"
+                  url: "/?more-info-entity-id=sensor.nws_alerts"
+                  clickAction: "/?more-info-entity-id=sensor.nws_alerts"
       # Record the active alert IDs only after every push above has been sent:
       # all new alerts were represented, and a failed push aborts the run
       # before this step so the alert is retried on the next update. Runs are
@@ -604,6 +611,16 @@ automation:
         data:
           title: "Check windows"
           message: "It's cool outside and the climate is working hard. Check for open windows."
+          data:
+            url: "/?more-info-entity-id=binary_sensor.any_window_open"
+            clickAction: "/?more-info-entity-id=binary_sensor.any_window_open"
+            actions:
+              - action: URI
+                title: Open windows
+                uri: "/?more-info-entity-id=binary_sensor.any_window_open"
+              - action: URI
+                title: Thermostat
+                uri: "/?more-info-entity-id=climate.my_ecobee"
 
     ## Automation to trigger a UI notification when there is an active weather alert.
     ## nws_dakota_county_alerts_alert_1 should always contain most recent alert.

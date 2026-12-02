@@ -235,6 +235,8 @@ automation:
                   data:
                     tag: "{{ notification_tag }}"
                     persistent: true
+                    url: "/?more-info-entity-id=input_boolean.trip"
+                    clickAction: "/?more-info-entity-id=input_boolean.trip"
                     actions:
                       - action: "TRIP_STARTUP_ENABLE"
                         title: "Enable"
@@ -257,6 +259,8 @@ automation:
                   data:
                     tag: "{{ notification_tag }}"
                     persistent: true
+                    url: "/?more-info-entity-id=input_boolean.trip"
+                    clickAction: "/?more-info-entity-id=input_boolean.trip"
                     actions:
                       - action: "TRIP_STARTUP_ENABLE"
                         title: "Enable"
@@ -417,6 +421,9 @@ automation:
               - action: notify.all
                 data:
                   message: "Trip mode enabled."
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
           - conditions:
               - condition: trigger
                 id:
@@ -446,6 +453,9 @@ automation:
               - action: notify.all
                 data:
                   message: "{{ trip_disable_message }}"
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
           - conditions:
               - condition: trigger
                 id:
@@ -495,6 +505,9 @@ automation:
               - action: notify.all
                 data:
                   message: "You're on a trip! \U0001F6EC"
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
           - conditions:
               - condition: trigger
                 id: calendar_trip
@@ -559,6 +572,9 @@ automation:
               - action: notify.all
                 data:
                   message: "You're on a trip! \U0001F6EC"
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
           - conditions:
               - condition: trigger
                 id: manual_trip_on
@@ -575,6 +591,9 @@ automation:
               - action: notify.all
                 data:
                   message: "Trip mode enabled."
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
           - conditions:
               - condition: trigger
                 id: manual_trip_off
@@ -594,6 +613,9 @@ automation:
               - action: notify.all
                 data:
                   message: "Back from trip. \U0001F4BA"
+                  data:
+                    url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
       - if:
           - condition: trigger
             id: return_home
@@ -616,6 +638,9 @@ automation:
           - action: notify.all
             data:
               message: "Back from trip. \U0001F4BA"
+              data:
+                url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
 
   - id: sync_ecobee_calendar_vacation
     alias: sync_ecobee_calendar_vacation
@@ -773,6 +798,8 @@ automation:
                   data:
                     tag: "garage-opened-on-trip"
                     persistent: true
+                    url: "/?more-info-entity-id=cover.garage_door"
+                    clickAction: "/?more-info-entity-id=cover.garage_door"
                     actions:
                       - action: "CLOSE_GARAGE"
                         title: "Close the door now"
@@ -804,6 +831,9 @@ automation:
       - action: notify.all
         data:
           message: Closing garage door while you're on a trip.
+          data:
+            url: "/?more-info-entity-id=cover.garage_door"
+            clickAction: "/?more-info-entity-id=cover.garage_door"
       - action: cover.close_cover
         target:
           entity_id: cover.garage_door
@@ -839,6 +869,9 @@ automation:
       - action: notify.all
         data:
           message: Turning on group {{states("input_number.random_vacation_light_group")|int }}, lights out at {{ states("input_datetime.random_vacation_lights_off") }}
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
 
   # TODO is this still needed with Vacation Mode?
   - id: return_home_from_parents
@@ -874,6 +907,7 @@ automation:
         data:
           data:
             url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
           message: >-
             Turning off Ecobee away while driving home from parents
 
@@ -905,7 +939,9 @@ automation:
           reason: send_nest_airport_home_eta
       - action: notify.all
         data:
-          data: url:"/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/climate"
           message: >-
             Turning off Ecobee Away mode while driving home from @@PRIVATE:home_airport_primary_code@@
 
@@ -945,6 +981,9 @@ automation:
       - action: notify.all
         data:
           message: Turning on lights while you're away.
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
 
   - id: vacation_lights_off
     alias: vacation_lights_off
@@ -992,6 +1031,9 @@ automation:
       - action: notify.all
         data:
           message: Lights off while you're away.
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/vacation"
       - delay: 25
       - alias: "no guest visit started during the light fade"
         condition: state
@@ -1174,6 +1216,7 @@ automation:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 Pre-landing clean skipped: only {{ remaining_min | int }} min before the
                 {{ finish_label }} finish-by for your {{ landing_label }} landing, not
@@ -1310,6 +1353,7 @@ automation:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     Pre-landing clean did not finish the main level, retrying the
                     vacuum and mop now. It should finish by {{ finish_label }} ✈️
@@ -1327,6 +1371,7 @@ automation:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     Pre-landing clean did not finish the main level; {{ remaining_min | int }}
                     min left before {{ finish_label }}, so retrying the vacuum only ✈️
@@ -1348,6 +1393,7 @@ automation:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
                   message: >-
                     Pre-landing clean vacuumed but did not mop; running the mop now.
                     It should finish by {{ finish_label }} ✈️
@@ -1356,6 +1402,7 @@ automation:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: >-
                 Pre-landing clean is unfinished ({{ 'main level not vacuumed' if not vacuum_done
                 else 'main level not mopped' }}) and only {{ remaining_min | int }} min remain
@@ -1530,6 +1577,9 @@ automation:
                   data:
                     title: "Guest visit"
                     message: "Front door unlocked during trip: alarm disarmed, cameras' motion detection off, water on."
+                    data:
+                      url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                      clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
                 - stop: "House ready for guest"
       - action: @@PRIVATE:mobile_notify_service_02@@
         continue_on_error: true
@@ -1541,6 +1591,21 @@ automation:
             motion is {{ states('switch.livingroom_motion_detection') }} and Tiki-room camera
             motion is {{ states('switch.tikiroomcam_tikiroom_motion_detection') }}.
             The guest may trigger the alarm, be photographed, have no water, or meet a vacuum that has not docked (den {{ states('vacuum.valetudo_den') }}, X40 {{ states('vacuum.x40_ultra') }}).
+          # Fixing this means disarming or restoring water, so the buttons open
+          # those dialogs rather than acting from the lock screen.
+          data:
+            url: "/?more-info-entity-id=alarm_control_panel.home_alarm"
+            clickAction: "/?more-info-entity-id=alarm_control_panel.home_alarm"
+            actions:
+              - action: URI
+                title: Alarm controls
+                uri: "/?more-info-entity-id=alarm_control_panel.home_alarm"
+              - action: URI
+                title: Water controls
+                uri: "/?more-info-entity-id=switch.basement_water_shutoff"
+              - action: URI
+                title: Travel
+                uri: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
 
   - alias: trip_guest_door_lock_close_house
     id: trip_guest_door_lock_close_house
@@ -1686,6 +1751,9 @@ automation:
                   data:
                     title: "Guest visit over"
                     message: "Front door locked: alarm armed, cameras on, water off."
+                    data:
+                      url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+                      clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
                 - stop: "House secured"
       - action: @@PRIVATE:mobile_notify_service_02@@
         continue_on_error: true
@@ -1697,6 +1765,18 @@ automation:
             motion is {{ states('switch.livingroom_motion_detection') }} and Tiki-room camera
             motion is {{ states('switch.tikiroomcam_tikiroom_motion_detection') }}. Visit flag kept;
             it retries on the next lock event.
+          data:
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/travel"
+            actions:
+              - action: NOTIFY_SHUT_OFF_WATER
+                title: Shut off water
+                activationMode: background
+                authenticationRequired: false
+                destructive: true
+              - action: URI
+                title: Alarm controls
+                uri: "/?more-info-entity-id=alarm_control_panel.home_alarm"
 
   - alias: trip_guest_visit_clear_on_return
     id: trip_guest_visit_clear_on_return
@@ -2019,6 +2099,7 @@ script:
         data:
           data:
             url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
           message: "{{ notify_message }}"
   pre_arrival_confirm_secondary_robots:
     alias: "Confirm Pre-Arrival Upstairs And Den Robots Started"
@@ -2122,6 +2203,7 @@ script:
             data:
               data:
                 url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
+                clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2"
               message: "Pre-landing clean: {{ problems | trim }}."
   # toggle_automations_showing_house:
   #   sequence:
