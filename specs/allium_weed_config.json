@@ -1775,6 +1775,14 @@
       ],
       "classification": "notification routing payload",
       "reason": "Owner request 2026-11-29 (PR #1278, https://github.com/rtclauss/hass-config/pull/1278): every phone notification sets url/clickAction to a relevant Home Assistant page or entity, and selected alerts gain URI status buttons or the shared safe-direction NOTIFY_* buttons handled in packages/notification_actions.yaml. Notification payload fields only; no trigger, condition, timing, device action, or @@PRIVATE marker semantics change. Only these exact changed lines are allowed. The oil reminder keeps its Replaced action and latch; it and its acknowledgement now open input_datetime.diffuser_oil_last_replaced. house_transition gains an optional notify_url field and goodnight_integrity's exception push gains a destination and Lock/Close buttons; diffuser sleep/wake participation is unchanged."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/weather.yaml.tmpl"
+      ],
+      "classification": "non-privacy REST startup fallback",
+      "reason": "Issue #1282 (https://github.com/rtclauss/hass-config/issues/1282), PR #1283 (https://github.com/rtclauss/hass-config/pull/1283): the vehicle precipitation REST resource_template now always renders a URL, falling back to a coordinate-less public Open-Meteo URL so the REST platform no longer aborts setup when the tracker and zone.home have no coordinates yet. It reuses the existing vehicle_entity_slug and appdaemon_location_source_02 markers only; no new @@PRIVATE keys, literal private values, placeholder coordinates, manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
     }
   ]
 }
