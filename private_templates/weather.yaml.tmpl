@@ -897,20 +897,27 @@ sensor:
   #  - ozone
 
   # Follow the Tesla's coordinates so rain detection works away from home.
+  # The REST platform renders resource_template once during setup and aborts
+  # the whole platform ("The resource is not set") if it renders empty. At
+  # startup neither the vehicle tracker nor zone.home may be ready yet, so the
+  # last branch always renders a coordinate-less URL. Open-Meteo answers it
+  # with an error payload, the value template reports -1 (no data, below the
+  # alert threshold), and the next poll re-renders with real coordinates
+  # (#1282). Never substitute fake coordinates here.
   - platform: rest
     name: @@PRIVATE:vehicle_entity_slug@@_precip_next_2hr
     unique_id: @@PRIVATE:vehicle_entity_slug@@_precip_next_2hr
     resource_template: >-
       {% set latitude = state_attr('@@PRIVATE:appdaemon_location_source_02@@', 'latitude') | float(default=none) %}
       {% set longitude = state_attr('@@PRIVATE:appdaemon_location_source_02@@', 'longitude') | float(default=none) %}
+      {% set home_lat = state_attr('zone.home', 'latitude') | float(default=none) %}
+      {% set home_lon = state_attr('zone.home', 'longitude') | float(default=none) %}
       {% if latitude is number and longitude is number %}
         https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(latitude) }}&longitude={{ '%.4f' | format(longitude) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
+      {% elif home_lat is number and home_lon is number %}
+        https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(home_lat) }}&longitude={{ '%.4f' | format(home_lon) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
       {% else %}
-        {% set home_lat = state_attr('zone.home', 'latitude') | float(default=none) %}
-        {% set home_lon = state_attr('zone.home', 'longitude') | float(default=none) %}
-        {% if home_lat is number and home_lon is number %}
-          https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(home_lat) }}&longitude={{ '%.4f' | format(home_lon) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
-        {% endif %}
+        https://api.open-meteo.com/v1/forecast?hourly=precipitation_probability&forecast_hours=2&timezone=auto
       {% endif %}
     scan_interval: 900
     timeout: 20
