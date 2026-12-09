@@ -115,8 +115,10 @@ automation:
       - trigger: mqtt
         topic: frigate/reviews
     variables:
+      # A new or never-set input_text reports `unknown`; treat that as blank.
       names: >
-        {{ (states('input_text.frigate_suppress_alert_names') | lower).split(',')
+        {%- set raw = states('input_text.frigate_suppress_alert_names') -%}
+        {{ ((raw if raw not in ['unknown', 'unavailable'] else '') | lower).split(',')
            | map('trim') | reject('eq', '') | list }}
       recognition_window_seconds: 10
       known_seen: false

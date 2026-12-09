@@ -231,6 +231,13 @@ def test_wait_loop_flags_only_the_same_review_with_a_listed_name() -> None:
     assert seen(None) is False  # the wait timed out
 
 
+def test_unset_helper_states_mean_no_names() -> None:
+    auto = _automation("frigate_front_door_person_alert_unless_known")
+    for raw in ("unknown", "unavailable", "", " , "):
+        assert _context(auto, _review(), names=raw)["names"] == []
+    assert _context(auto, _review(), names="Example, Other ")["names"] == ["example", "other"]
+
+
 def test_helper_for_names_is_a_blank_runtime_value() -> None:
     helper = _package()["input_text"]["frigate_suppress_alert_names"]
     assert "initial" not in helper
