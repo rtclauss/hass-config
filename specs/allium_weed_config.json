@@ -1838,6 +1838,14 @@
       ],
       "classification": "non-privacy REST startup fallback",
       "reason": "Issue #1282 (https://github.com/rtclauss/hass-config/issues/1282), PR #1283 (https://github.com/rtclauss/hass-config/pull/1283): the vehicle precipitation REST resource_template now always renders a URL, falling back to a coordinate-less public Open-Meteo URL so the REST platform no longer aborts setup when the tracker and zone.home have no coordinates yet. It reuses the existing vehicle_entity_slug and appdaemon_location_source_02 markers only; no new @@PRIVATE keys, literal private values, placeholder coordinates, manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/z2m_lifecycle.allium",
+      "implementation_paths": [
+        "inventory.md"
+      ],
+      "classification": "inventory data refresh",
+      "reason": "Issue #1293 (https://github.com/rtclauss/hass-config/issues/1293), PR #1294 (https://github.com/rtclauss/hass-config/pull/1294): inventory.md counts and model rows are refreshed from the live Zigbee2MQTT database, and devices that are configured but not paired are listed. The decommission reconciliation rule text and the lifecycle behavior are unchanged, and no device was decommissioned. specs/z2m_lifecycle.allium is intentionally not edited."
     }
   ]
 }
