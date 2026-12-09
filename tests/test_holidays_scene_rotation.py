@@ -83,3 +83,16 @@ def test_christmas_tree_power_skips_unregistered_seasonal_targets() -> None:
     callers = text[:start] + text[end:]
     assert "action: switch.turn_on" not in callers
     assert "action: script.set_christmas_tree_power" in callers
+
+
+def test_rotation_ticks_only_send_on_scene_change_and_hold_overnight() -> None:
+    block = _automation_block("outdoor_holiday_light_loop")
+    assert "rotate: \"{{ trigger.id == 'rotate' }}\"" in block
+
+    text = HOLIDAYS_PATH.read_text(encoding="utf-8")
+    assert "is_rotation_tick: \"{{ rotate in [true, 'true', 'True', 'on'] }}\"" in text
+    assert "is_state('input_select.house_mode', 'in_bed')" in text
+    assert "is_state('sun.sun', 'below_horizon') and now().hour < 12" in text
+    assert "(now().minute % (cadence_minutes | int)) == 0 and not overnight_hold" in text
+    # The Hogmanay countdown keeps rotating even inside the overnight hold.
+    assert "or (fast_window_active in [true, 'true', 'True', 'on'])" in text

@@ -30,6 +30,48 @@ hallway_lights_turn_on:
           - light.hall_stairway_bulbs
         transition: "{{ transition | default(1) }}"
 
+hallway_lights_turn_off:
+  alias: Hallway and stairway lights off
+  description: >-
+    Fade out only the circulation lights that are actually on. The hallway
+    bulbs answer an off-with-transition (moveToLevelWithOnOff level 0) while
+    already off by turning ON and staying at the Adaptive Lighting level, so a
+    vacancy timer firing on an already-dark hallway lit it up while someone
+    was in bed (2026-12-09). Lights that are already off get no command.
+  mode: parallel
+  max: 20
+  fields:
+    lights:
+      description: Light or light-group entities to turn off when on.
+      required: true
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    transition:
+      description: Transition duration in seconds.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 0.5
+          unit_of_measurement: seconds
+  sequence:
+    - variables:
+        lights_on: >-
+          {{ ([lights] if lights is string else lights)
+             | select('is_state', 'on') | list }}
+    - if:
+        - condition: template
+          value_template: "{{ lights_on | count > 0 }}"
+      then:
+        - action: light.turn_off
+          target:
+            entity_id: "{{ lights_on }}"
+          data:
+            transition: "{{ transition | default(5) }}"
+
 leave_home_transition:
   alias: Leave home transition
   description: >-

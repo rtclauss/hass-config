@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **255 automations** and **166 scripts** across 52 files.
+Totals: **255 automations** and **167 scripts** across 52 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -82,6 +82,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | Script | Alias | Mode | Description |
 | --- | --- | --- | --- |
 | `script.hallway_lights_turn_on` | Hallway and stairway lights on | parallel | Turn on both circulation groups through their own Adaptive Lighting profiles. The stairway switch's receiving endpoint does not forward automation commands through its paddle binding, so address the bulb group explicitly. |
+| `script.hallway_lights_turn_off` | Hallway and stairway lights off | parallel | Fade out only the circulation lights that are actually on. The hallway bulbs answer an off-with-transition (moveToLevelWithOnOff level 0) while already off by turning ON and staying at the Adaptive Lighting level, so a vacancy timer firing on an already-dark hallway lit it up while someone was in bed (2026-12-09). Lights that are already off get no command. |
 | `script.leave_home_transition` | Leave home transition | restart | Apply the stable leave-home scene, then turn off optional media and seasonal targets only when Home Assistant has a usable state for them. |
 
 
