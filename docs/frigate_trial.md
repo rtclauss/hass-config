@@ -71,8 +71,8 @@ Home Assistant, and Scrypted docs:
   not mention HKSV. It needs host networking, an H.264 stream at 1080p, 720p, or
   240p with mono 16 kHz Opus audio (no re-encoding unless you add a transcoded
   stream), and a separate `/config/go2rtc_homekit.yml`; the `homekit:` section
-  must not go in `config.yml`. Whether the HAOS app meets the host-networking
-  requirement is not stated.
+  must not go in `config.yml`. The installed Frigate (Full Access) app reports
+  `host_network: false`, so this option is not available here.
 - **Home Assistant HomeKit Bridge, camera in accessory mode (HKSV supported).**
   HA's docs say cameras in accessory mode can record to HomeKit Secure Video,
   with a home hub and iCloud+. Link a Frigate motion `binary_sensor` with
@@ -106,7 +106,20 @@ Scrypted or Frigate, so it survives whichever path keeps HKSV working.
   HACS and can name a species from a snapshot. Its provider is not configured
   here, and a cloud provider would receive the images. Not implemented.
 
-## One-time install (nothing is installed yet)
+## Live state (2026-12-09)
+
+- Installed: Frigate (Full Access) `ccab4aaf_frigate-fa` 0.18.4, stopped, boot
+  `manual`, watchdog off, so a host reboot never starts it beside Scrypted.
+  The app reports Protection mode on and no USB mapping, so the Coral will
+  likely need Protection mode turned off.
+- `/addon_configs/ccab4aaf_frigate-fa/config.yml` holds the template with only
+  the MQTT host filled in. Home Assistant's MQTT entry points at the EMQX app
+  (`a0d7b954-emqx`, port 1883); the Mosquitto app is stopped. Camera URLs,
+  camera credentials, and the MQTT login are still `REPLACE_*`.
+- Not yet done: Coral passthrough check, Protection mode, Frigate HACS
+  integration (needs a Home Assistant restart), first start.
+
+## One-time install
 
 1. Proxmox: pass the Coral through to the HAOS VM, mapping both USB IDs.
 2. Add the repository above, install Frigate (Full Access), disable Protection
