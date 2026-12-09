@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **255 automations** and **168 scripts** across 52 files.
+Totals: **258 automations** and **169 scripts** across 53 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -40,6 +40,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 - [`packages/fans.yaml`](#packagesfansyaml)
 - [`packages/fermentor.yaml`](#packagesfermentoryaml)
 - [`private_templates/flight_status.yaml.tmpl`](#private_templatesflight_statusyamltmpl)
+- [`packages/frigate.yaml`](#packagesfrigateyaml)
 - [`private_templates/guest.yaml.tmpl`](#private_templatesguestyamltmpl)
 - [`packages/holidays.yaml`](#packagesholidaysyaml)
 - [`packages/house_mode.yaml`](#packageshouse_modeyaml)
@@ -342,6 +343,23 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | --- | --- | --- | --- |
 | `fr24_track_upcoming_travel_flight` | FR24: Track upcoming travel flight | single | Keep the Flightradar24 tracked-flight list in sync with the next upcoming travel flight, adding the new flight and removing the previous one. |
 | `fr24_auto_track_departure_airport` | FR24: Auto-track departure airport | single | Point Flightradar24 airport tracking at the next travel flight's departure airport at startup and when the next flight changes. |
+
+
+## `packages/frigate.yaml`
+
+### Automations
+
+| ID | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `frigate_front_door_person_alert_unless_known` | Frigate — Front door person alert unless a known face is seen | parallel | Fires when Frigate opens (or first adds a person to) an alert-level review on the front door camera. If input_text.frigate_suppress_alert_names lists any names, waits a short window for a recognized face with one of those names on the same review and sends nothing if it appears. Faces usually resolve a few seconds after the person is first seen, so an unrecognized visitor's alert is delayed by that window. This only controls Home Assistant notifications; HomeKit/Apple Home alerts are unaffected. |
+| `frigate_under_deck_raccoon_alert` | Frigate — Raccoon detected under deck | single | Frigate's default labels have no raccoon, so this relies on the custom `wildlife` classification model (docs/frigate_trial.md) assigning the sub label `raccoon` to a cat/dog/bear object on the camera named `under_deck`. Does nothing until that camera and model exist. The cooldown keeps a lingering animal from spamming notifications. |
+| `frigate_dining_room_animal_detected_notify` | Frigate — Dining Room camera pet detection | single | Frigate counterpart of living_room_camera_animal_detected_notify in packages/camera.yaml (the Dining Room camera's legacy Home Assistant id is still "living_room"). Notifies when Frigate confirms a cat or dog on the dining_room camera, with a cooldown so a lingering pet does not spam. |
+
+### Scripts
+
+| Script | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `script.camera_stack_switch` | Camera stack — switch Scrypted / Frigate | single | Stops the other stack, waits for the Coral to be released, then starts the requested one. `none` stops both. While Scrypted is stopped its cameras, HomeKit exposure, and event entities are unavailable; while Frigate is stopped there are no Frigate detections or recordings. |
 
 
 ## `private_templates/guest.yaml.tmpl`

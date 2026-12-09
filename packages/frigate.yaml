@@ -1,0 +1,261 @@
+# Home Assistant package for the optional Frigate trial.
+# Frigate runs as a swap-in alternative to the Scrypted app: both want the one
+# Coral, so script.camera_stack_switch stops one before starting the other.
+# The alerts below are the Frigate-side equivalents of the Scrypted-driven ones
+# in packages/camera.yaml and stay inert while Frigate is stopped (no MQTT
+# messages arrive). Source of truth: docs/frigate_trial.md.
+
+################################################################
+## Packages / Frigate
+################################################################
+
+########################
+# Input Text
+########################
+input_text:
+  frigate_suppress_alert_names:
+    name: "Frigate — Skip person alerts for known names"
+    icon: mdi:account-check
+    max: 100
+    # Comma-separated face names (as enrolled in Frigate's Face Library). Kept
+    # out of the repository on purpose; set it in the UI. Blank = alert always.
+
+########################
+# Scripts
+########################
+script:
+  camera_stack_switch:
+    alias: "Camera stack — switch Scrypted / Frigate"
+    description: >
+      Stops the other stack, waits for the Coral to be released, then starts the
+      requested one. `none` stops both. While Scrypted is stopped its cameras,
+      HomeKit exposure, and event entities are unavailable; while Frigate is
+      stopped there are no Frigate detections or recordings.
+    icon: mdi:swap-horizontal
+    trace:
+      stored_traces: 50
+    mode: single
+    max_exceeded: warning
+    fields:
+      stack:
+        name: Stack
+        description: Which stack should be running afterwards.
+        required: true
+        example: frigate
+        selector:
+          select:
+            options:
+              - scrypted
+              - frigate
+              - none
+    variables:
+      scrypted_app: "09e60fb6_scrypted"
+      # Full Access variant. Use ccab4aaf_frigate if the standard variant is
+      # installed (see docs/frigate_trial.md).
+      frigate_app: "ccab4aaf_frigate-fa"
+      coral_release_seconds: 15
+    sequence:
+      - alias: "Stop Scrypted unless it is the target"
+        if:
+          - condition: template
+            value_template: "{{ stack != 'scrypted' }}"
+        then:
+          - action: hassio.app_stop
+            continue_on_error: true
+            data:
+              app: "{{ scrypted_app }}"
+      - alias: "Stop Frigate unless it is the target"
+        if:
+          - condition: template
+            value_template: "{{ stack != 'frigate' }}"
+        then:
+          - action: hassio.app_stop
+            continue_on_error: true
+            data:
+              app: "{{ frigate_app }}"
+      - alias: "Let the Coral be released before the other side opens it"
+        delay:
+          seconds: "{{ coral_release_seconds }}"
+      - alias: "Start the requested stack"
+        choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ stack == 'scrypted' }}"
+            sequence:
+              - action: hassio.app_start
+                data:
+                  app: "{{ scrypted_app }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ stack == 'frigate' }}"
+            sequence:
+              - action: hassio.app_start
+                data:
+                  app: "{{ frigate_app }}"
+
+########################
+# Automation
+########################
+automation:
+  - id: frigate_front_door_person_alert_unless_known
+    alias: "Frigate — Front door person alert unless a known face is seen"
+    description: >
+      Fires when Frigate opens (or first adds a person to) an alert-level review
+      on the front door camera. If input_text.frigate_suppress_alert_names lists
+      any names, waits a short window for a recognized face with one of those
+      names on the same review and sends nothing if it appears. Faces usually
+      resolve a few seconds after the person is first seen, so an unrecognized
+      visitor's alert is delayed by that window. This only controls Home
+      Assistant notifications; HomeKit/Apple Home alerts are unaffected.
+    trace:
+      stored_traces: 100
+    mode: parallel
+    max: 5
+    triggers:
+      - trigger: mqtt
+        topic: frigate/reviews
+    variables:
+      names: >
+        {{ (states('input_text.frigate_suppress_alert_names') | lower).split(',')
+           | map('trim') | reject('eq', '') | list }}
+      recognition_window_seconds: 10
+      known_seen: false
+      review_after: "{{ trigger.payload_json.after | default({}, true) }}"
+      review_before: "{{ trigger.payload_json.before | default({}, true) }}"
+      review_id: "{{ review_after.id | default('') }}"
+      detection_id: >-
+        {{ (review_after.data.detections | default([], true) | first)
+           if review_after.data.detections | default([], true) | length > 0
+           else '' }}
+    conditions:
+      - alias: "Front door alert-level review that newly includes a person"
+        condition: template
+        value_template: >
+          {{ review_after.camera | default('') == 'front_door'
+             and review_after.severity | default('') == 'alert'
+             and 'person' in (review_after.data.objects | default([], true))
+             and (trigger.payload_json.type == 'new'
+                  or 'person' not in (review_before.data.objects | default([], true))) }}
+      - alias: "Not already attributed to a name on the skip list"
+        condition: template
+        value_template: >
+          {{ (review_after.data.sub_labels | default([], true)
+              | map('lower') | select('in', names) | list | length) == 0 }}
+    actions:
+      # An MQTT trigger's value_template sees only the message payload, not
+      # script variables, so the review id and names are checked here in a
+      # loop: each frigate/reviews message ends one wait, and the loop stops on a
+      # match or when the window closes. known_seen is defined at the top
+      # level, so the nested `variables` action updates it (HA 2025.4+).
+      - alias: "Give face recognition a moment to name the person"
+        if:
+          - condition: template
+            value_template: "{{ names | length > 0 }}"
+        then:
+          - variables:
+              deadline: "{{ as_timestamp(now()) + recognition_window_seconds }}"
+          - repeat:
+              sequence:
+                - wait_for_trigger:
+                    - trigger: mqtt
+                      topic: frigate/reviews
+                  timeout:
+                    seconds: "{{ [deadline - as_timestamp(now()), 0] | max }}"
+                  continue_on_timeout: true
+                - variables:
+                    known_seen: >-
+                      {%- set a = ((wait.trigger.payload_json | default({}, true)).after
+                                   | default({}, true))
+                                  if wait.trigger is not none else {} -%}
+                      {{ a.id | default('') == review_id
+                         and (a.data.sub_labels | default([], true)
+                              | map('lower') | select('in', names) | list | length) > 0 }}
+              until:
+                - condition: template
+                  value_template: "{{ known_seen or as_timestamp(now()) >= deadline }}"
+      - alias: "Notify unless a skip-list name was recognized"
+        if:
+          - condition: template
+            value_template: "{{ not known_seen }}"
+        then:
+          - action: notify.notify_all
+            data:
+              title: "Person at the front door"
+              message: "Frigate saw a person at the front door."
+              data:
+                image: "/api/frigate/notifications/{{ detection_id }}/thumbnail.jpg"
+                tag: "frigate_front_door_{{ review_id }}"
+                group: camera
+                url: /hassio/ingress/ccab4aaf_frigate-fa
+                clickAction: /hassio/ingress/ccab4aaf_frigate-fa
+
+  - id: frigate_under_deck_raccoon_alert
+    alias: "Frigate — Raccoon detected under deck"
+    description: >
+      Frigate's default labels have no raccoon, so this relies on the custom
+      `wildlife` classification model (docs/frigate_trial.md) assigning the
+      sub label `raccoon` to a cat/dog/bear object on the camera named
+      `under_deck`. Does nothing until that camera and model exist. The cooldown
+      keeps a lingering animal from spamming notifications.
+    trace:
+      stored_traces: 100
+    triggers:
+      - trigger: mqtt
+        topic: frigate/tracked_object_update
+        value_template: "{{ value_json.type | default('') }}"
+        payload: classification
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.payload_json.camera | default('') == 'under_deck'
+             and trigger.payload_json.model | default('') == 'wildlife'
+             and trigger.payload_json.sub_label | default('') | lower == 'raccoon' }}
+    actions:
+      - action: notify.notify_all
+        data:
+          title: "Raccoon detected"
+          message: "Raccoon detected under deck."
+          data:
+            image: "/api/frigate/notifications/{{ trigger.payload_json.id }}/thumbnail.jpg"
+            tag: frigate_under_deck_raccoon
+            group: camera
+            url: /hassio/ingress/ccab4aaf_frigate-fa
+            clickAction: /hassio/ingress/ccab4aaf_frigate-fa
+      - delay: "00:10:00"
+    mode: single
+    max_exceeded: silent
+
+  - id: frigate_dining_room_animal_detected_notify
+    alias: "Frigate — Dining Room camera pet detection"
+    description: >
+      Frigate counterpart of living_room_camera_animal_detected_notify in
+      packages/camera.yaml (the Dining Room camera's legacy Home Assistant id is
+      still "living_room"). Notifies when Frigate confirms a cat or dog on the
+      dining_room camera, with a cooldown so a lingering pet does not spam.
+    trace:
+      stored_traces: 100
+    triggers:
+      - trigger: mqtt
+        topic: frigate/events
+        value_template: "{{ value_json.type | default('') }}"
+        payload: new
+    conditions:
+      - condition: template
+        value_template: >
+          {{ trigger.payload_json.after.camera | default('') == 'dining_room'
+             and trigger.payload_json.after.label | default('') in ['cat', 'dog'] }}
+    actions:
+      - action: notify.notify_all
+        data:
+          title: "Pet spotted"
+          message: >
+            Dining Room camera detected {{ trigger.payload_json.after.label }}.
+          data:
+            image: "/api/frigate/notifications/{{ trigger.payload_json.after.id }}/thumbnail.jpg"
+            tag: living_room_camera_animal
+            group: camera
+            url: /hassio/ingress/ccab4aaf_frigate-fa
+            clickAction: /hassio/ingress/ccab4aaf_frigate-fa
+      - delay: "00:05:00"
+    mode: single
+    max_exceeded: silent
