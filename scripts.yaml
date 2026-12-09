@@ -98,3 +98,53 @@ leave_home_transition:
               entity_id: "{{ repeat.item.entity_id }}"
     - continue_on_error: true
       action: script.turn_off_christmas_lights
+
+halloween_indoor_loop:
+  alias: Halloween indoor light loop
+  icon: mdi:ghost
+  mode: restart
+  description: >-
+    Cycles kitchen and basement full-color lights through the outdoor Halloween
+    palette (red, orange, purple, eerie green) every 60s while
+    binary_sensor.halloween is on.
+  sequence:
+    - repeat:
+        while:
+          - condition: state
+            entity_id: binary_sensor.halloween
+            state: "on"
+        sequence:
+          - repeat:
+              for_each:
+                - light.kitchen_overhead_1
+                - light.kitchen_overhead_2
+                - light.kitchen_overhead_3
+                - light.kitchen_overhead_4
+                - light.kitchen_overhead_5
+                - light.kitchen_overhead_6
+                - light.kitchen_overhead_7
+                - light.kitchen_sink_overhead
+                - light.basement_great_room_west_1
+                - light.basement_great_room_west_2
+                - light.basement_great_room_west_3
+                - light.basement_great_room_middle_1
+                - light.basement_great_room_middle_2
+                - light.basement_great_room_east_1
+                - light.basement_great_east_room_2
+                - light.basement_landing_1
+                - light.basement_landing_2
+                - light.basement_north_hallway_1
+                - light.basement_north_hallway_2
+                - light.basement_tv_bias
+              sequence:
+                - action: light.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    rgb_color: >-
+                      {% set palette = [[255,0,0],[255,120,0],[180,0,255],[0,255,100],[60,0,120],[120,0,0]] %}{{ palette[(repeat.index + now().minute) % palette | length] }}
+                    brightness: "{{ [90,140,70,110][(repeat.index + now().minute) % 4] }}"
+                    transition: 20
+          - delay:
+              seconds: 60
