@@ -52,11 +52,35 @@ def test_every_hallway_vacancy_branch_turns_off_actual_stairway_bulbs(
 ) -> None:
     automation = _automation("packages/light.yaml", automation_id)
     branch = automation["action"][0]["choose"][branch_index]
-    actions = [node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"]
+    assert not [node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"]
+    actions = [
+        node for node in _walk(branch["sequence"])
+        if node.get("action") == "script.hallway_lights_turn_off"
+    ]
     assert len(actions) == 1
-    assert STAIRWAY in _targets(actions[0])
-    assert "light.hall_stairway" not in _targets(actions[0])
+    assert STAIRWAY in actions[0]["data"]["lights"]
+    assert "light.hall_stairway" not in actions[0]["data"]["lights"]
     assert actions[0]["data"]["transition"] == 5
+
+
+def test_hallway_turn_off_script_skips_lights_that_are_already_off() -> None:
+    """Off-with-transition turns already-off hallway bulbs ON (2026-12-09)."""
+    script = _config("scripts.yaml")["hallway_lights_turn_off"]
+    template = script["sequence"][0]["variables"]["lights_on"]
+    states = {"light.hall_all": "off", STAIRWAY: "on", "light.garage_overhead_switch": "off"}
+    env = Environment()
+    env.tests["is_state"] = lambda entity_id, state: states.get(entity_id) == state
+    lights = ["light.hall_all", STAIRWAY, "light.garage_overhead_switch"]
+    assert env.from_string(template).render(lights=lights).strip() == str([STAIRWAY])
+    states[STAIRWAY] = "off"
+    assert env.from_string(template).render(lights=lights).strip() == "[]"
+    assert env.from_string(template).render(lights="light.hall_all").strip() == "[]"
+
+    guarded = script["sequence"][1]
+    assert guarded["if"][0]["value_template"] == "{{ lights_on | count > 0 }}"
+    off = guarded["then"][0]
+    assert off["action"] == "light.turn_off"
+    assert off["target"]["entity_id"] == "{{ lights_on }}"
 
 
 @pytest.mark.parametrize("automation_id", ["hallway_light_toggle_at_night", "toggle_hallway_day"])
