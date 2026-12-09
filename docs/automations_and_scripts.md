@@ -351,7 +351,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 
 | ID | Alias | Mode | Description |
 | --- | --- | --- | --- |
-| `frigate_front_door_person_alert_unless_known` | Frigate — Front door person alert unless a known face is seen | parallel | Fires when Frigate opens (or first adds a person to) an alert-level review on the front door camera. If input_text.frigate_suppress_alert_names lists any names, waits a short window for a recognized face with one of those names on the same review and sends nothing if it appears. Faces usually resolve a few seconds after the person is first seen, so an unrecognized visitor's alert is delayed by that window. This only controls Home Assistant notifications; HomeKit/Apple Home alerts are unaffected. |
+| `frigate_front_door_person_alert_unless_known` | Frigate — Front door person alert unless a known face is seen | parallel | Fires when Frigate confirms a new person on the front door camera (`frigate/events` type `new`, which Frigate publishes even with recording off; review messages are not, so they are not used). If input_text.frigate_suppress_alert_names lists any names, waits a short window for that same tracked person to be recognized as one of them, either as the event's sub label or as a face result on `frigate/tracked_object_update`, and sends nothing if so. An unrecognized visitor's alert is delayed by that window. This only controls Home Assistant notifications; HomeKit/Apple Home alerts are unaffected. |
 | `frigate_under_deck_raccoon_alert` | Frigate — Raccoon detected under deck | single | Frigate's default labels have no raccoon, so this relies on the custom `wildlife` classification model (docs/frigate_trial.md) assigning the sub label `raccoon` to a cat/dog/bear object on the camera named `under_deck`. Does nothing until that camera and model exist. The cooldown keeps a lingering animal from spamming notifications. |
 | `frigate_dining_room_animal_detected_notify` | Frigate — Dining Room camera pet detection | single | Frigate counterpart of living_room_camera_animal_detected_notify in packages/camera.yaml (the Dining Room camera's legacy Home Assistant id is still "living_room"). Notifies when Frigate confirms a cat or dog on the dining_room camera, with a cooldown so a lingering pet does not spam. |
 
@@ -359,7 +359,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 
 | Script | Alias | Mode | Description |
 | --- | --- | --- | --- |
-| `script.camera_stack_switch` | Camera stack — switch Scrypted / Frigate | single | Stops the other stack, waits for the Coral to be released, then starts the requested one. `none` stops both. While Scrypted is stopped its cameras, HomeKit exposure, and event entities are unavailable; while Frigate is stopped there are no Frigate detections or recordings. |
+| `script.camera_stack_switch` | Camera stack — switch Scrypted / Frigate | single | Stops the other stack and waits until the Supervisor running sensor confirms it is off, then waits for the Coral to be released and starts the requested one. Fails closed: if a stop cannot be confirmed, the script ends with an error before anything is started, so both stacks never hold the Coral. `none` stops both. While Scrypted is stopped its cameras, HomeKit exposure, and event entities are unavailable; while Frigate is stopped there are no Frigate detections. |
 
 
 ## `private_templates/guest.yaml.tmpl`

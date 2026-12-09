@@ -27,7 +27,7 @@ Files: `packages/frigate.yaml` (swap script, Frigate-side alerts, one helper),
 | --- | --- | --- |
 | RTSP/Amcrest camera ingest | go2rtc streams + ffmpeg inputs | Template; real URLs come from each camera's Streams settings in Scrypted |
 | Object detection (OpenVINO/TFLite) | Coral `edgetpu` detector, bundled MobileDet | Documented; Frigate's docs say the Coral is no longer recommended for new installs but still supported |
-| NVR recording | `record:` | Off in the template: the HAOS disk was ~86% full (215 of 251 GB). Free space before enabling; alert clips and review playback need it |
+| NVR recording | `record:` | Off in the template: the HAOS disk was ~86% full (215 of 251 GB). Free space before enabling; clips and the Frigate review timeline need it |
 | Face recognition | `face_recognition` + Face Library; name arrives as `sub_label` | Template |
 | "Animal" class | Tracked as cat/dog/bear; custom `wildlife` classification refines to a species | Template; needs training in the UI |
 | HA integration | Frigate HACS integration + MQTT | Manual install |
@@ -55,10 +55,17 @@ Files: `packages/frigate.yaml` (swap script, Frigate-side alerts, one helper),
   the UI, with an automatic `none` class. A label is assigned only above the
   threshold and when at least 3 attempts agree 60%. Training needs an internet
   connection to fetch base weights; inference runs offline.
-- MQTT: `frigate/reviews` (alert/detection reviews, with `data.objects`,
-  `data.sub_labels`), `frigate/events`, and `frigate/tracked_object_update`
-  (classification results). Notification images use
-  `/api/frigate/notifications/<event id>/thumbnail.jpg` from the integration.
+- MQTT: `frigate/events` (tracked objects; `after.sub_label` carries a
+  recognized face name as `[name, score]`), `frigate/tracked_object_update`
+  (face and classification results), and `frigate/reviews`. Notification
+  images use `/api/frigate/notifications/<event id>/thumbnail.jpg` from the
+  integration.
+- Checked in the Frigate 0.18.0 source: the review maintainer skips any camera
+  whose recording is disabled (`frigate/review/maintainer.py`), so with this
+  trial's recording off there are no `frigate/reviews` messages. Object events
+  are published on every update with no such check
+  (`frigate/track/object_processing.py`), so every alert here uses
+  `frigate/events` or `frigate/tracked_object_update`.
 
 ## HomeKit
 
@@ -134,20 +141,27 @@ Scrypted or Frigate, so it survives whichever path keeps HKSV working.
 ## Swapping
 
 Run `script.camera_stack_switch` with `stack: frigate`, `scrypted`, or `none`.
-It stops the other side, waits 15 seconds for the Coral to be released, then
-starts the target. Both app slugs must exist: Home Assistant may reject a stop
-or start for an app that is not installed before `continue_on_error` applies,
-so install Frigate before running the script. While Scrypted is stopped its cameras, HomeKit exposure, and
-event entities are unavailable; while Frigate is stopped there are no Frigate
-detections or recordings. Check that the app actually reached `started` before
-judging results; Home Assistant has no entity for app state.
+It stops the other side and waits for its Supervisor running sensor
+(`binary_sensor.scrypted_running`, `binary_sensor.frigate_full_access_running`;
+enabled for this, they are off by default) to report `off`. Only then does it
+wait 15 seconds for the Coral to be released and start the target. The script
+fails closed: if a stop is not confirmed within 2 minutes, or either sensor is
+unavailable, it ends with an error and starts nothing, so the two stacks never
+hold the Coral together. Apps already in the wanted state are left alone.
+
+The sensors follow Supervisor app events as they happen, not the 15-minute
+app poll. While Scrypted is stopped its cameras, HomeKit exposure, and event
+entities are unavailable; while Frigate is stopped there are no Frigate
+detections.
 
 ## Trying it
 
 - **Known people:** enrol faces in Frigate's Face Library, then set
   `input_text.frigate_suppress_alert_names` to the enrolled name (comma-
-  separated for several). The front-door person alert waits 10 seconds for a
-  matching name on the same review and sends nothing if it appears. This only
+  separated for several). The front-door person alert fires on a new person
+  event and waits up to 10 seconds for that same tracked person to be named,
+  either through the event's sub label or a face result, and sends nothing if
+  a listed name appears. This only
   controls Home Assistant notifications, not Apple Home/HKSV ones. Names live in
   the helper so they stay out of the repository.
 - **Raccoon:** add the under-deck camera and zone, then create the `wildlife`

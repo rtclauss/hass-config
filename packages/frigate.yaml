@@ -27,10 +27,13 @@ script:
   camera_stack_switch:
     alias: "Camera stack — switch Scrypted / Frigate"
     description: >
-      Stops the other stack, waits for the Coral to be released, then starts the
-      requested one. `none` stops both. While Scrypted is stopped its cameras,
-      HomeKit exposure, and event entities are unavailable; while Frigate is
-      stopped there are no Frigate detections or recordings.
+      Stops the other stack and waits until the Supervisor running sensor
+      confirms it is off, then waits for the Coral to be released and starts the
+      requested one. Fails closed: if a stop cannot be confirmed, the script ends
+      with an error before anything is started, so both stacks never hold the
+      Coral. `none` stops both. While Scrypted is stopped its cameras, HomeKit
+      exposure, and event entities are unavailable; while Frigate is stopped
+      there are no Frigate detections.
     icon: mdi:swap-horizontal
     trace:
       stored_traces: 50
@@ -50,45 +53,78 @@ script:
               - none
     variables:
       scrypted_app: "09e60fb6_scrypted"
-      # Full Access variant. Use ccab4aaf_frigate if the standard variant is
-      # installed (see docs/frigate_trial.md).
+      scrypted_running: binary_sensor.scrypted_running
+      # Full Access variant. If the standard variant is installed instead, use
+      # ccab4aaf_frigate and its running sensor (see docs/frigate_trial.md).
       frigate_app: "ccab4aaf_frigate-fa"
+      frigate_running: binary_sensor.frigate_full_access_running
       coral_release_seconds: 15
+      state_timeout_seconds: 120
     sequence:
-      - alias: "Stop Scrypted unless it is the target"
+      - alias: "Stop Scrypted unless it is the target or already off"
         if:
           - condition: template
-            value_template: "{{ stack != 'scrypted' }}"
+            value_template: "{{ stack != 'scrypted' and not is_state(scrypted_running, 'off') }}"
         then:
           - action: hassio.app_stop
-            continue_on_error: true
             data:
               app: "{{ scrypted_app }}"
-      - alias: "Stop Frigate unless it is the target"
+          - wait_template: "{{ is_state(scrypted_running, 'off') }}"
+            timeout:
+              seconds: "{{ state_timeout_seconds }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ not wait.completed }}"
+            then:
+              - stop: "Scrypted did not report stopped; nothing was started."
+                error: true
+      - alias: "Stop Frigate unless it is the target or already off"
         if:
           - condition: template
-            value_template: "{{ stack != 'frigate' }}"
+            value_template: "{{ stack != 'frigate' and not is_state(frigate_running, 'off') }}"
         then:
           - action: hassio.app_stop
-            continue_on_error: true
             data:
               app: "{{ frigate_app }}"
-      - alias: "Let the Coral be released before the other side opens it"
-        delay:
-          seconds: "{{ coral_release_seconds }}"
+          - wait_template: "{{ is_state(frigate_running, 'off') }}"
+            timeout:
+              seconds: "{{ state_timeout_seconds }}"
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ not wait.completed }}"
+            then:
+              - stop: "Frigate did not report stopped; nothing was started."
+                error: true
+      - alias: "Refuse to start while the other stack is not confirmed off"
+        if:
+          - condition: template
+            value_template: >
+              {{ not ((stack == 'scrypted' or is_state(scrypted_running, 'off'))
+                      and (stack == 'frigate' or is_state(frigate_running, 'off'))) }}
+        then:
+          - stop: "The other camera stack is not confirmed off; nothing was started."
+            error: true
       - alias: "Start the requested stack"
         choose:
           - conditions:
               - condition: template
-                value_template: "{{ stack == 'scrypted' }}"
+                value_template: "{{ stack == 'scrypted' and not is_state(scrypted_running, 'on') }}"
             sequence:
+              - alias: "Let the Coral be released before the other side opens it"
+                delay:
+                  seconds: "{{ coral_release_seconds }}"
               - action: hassio.app_start
                 data:
                   app: "{{ scrypted_app }}"
           - conditions:
               - condition: template
-                value_template: "{{ stack == 'frigate' }}"
+                value_template: "{{ stack == 'frigate' and not is_state(frigate_running, 'on') }}"
             sequence:
+              - alias: "Let the Coral be released before the other side opens it"
+                delay:
+                  seconds: "{{ coral_release_seconds }}"
               - action: hassio.app_start
                 data:
                   app: "{{ frigate_app }}"
@@ -100,11 +136,13 @@ automation:
   - id: frigate_front_door_person_alert_unless_known
     alias: "Frigate — Front door person alert unless a known face is seen"
     description: >
-      Fires when Frigate opens (or first adds a person to) an alert-level review
-      on the front door camera. If input_text.frigate_suppress_alert_names lists
-      any names, waits a short window for a recognized face with one of those
-      names on the same review and sends nothing if it appears. Faces usually
-      resolve a few seconds after the person is first seen, so an unrecognized
+      Fires when Frigate confirms a new person on the front door camera
+      (`frigate/events` type `new`, which Frigate publishes even with recording
+      off; review messages are not, so they are not used). If
+      input_text.frigate_suppress_alert_names lists any names, waits a short
+      window for that same tracked person to be recognized as one of them,
+      either as the event's sub label or as a face result on
+      `frigate/tracked_object_update`, and sends nothing if so. An unrecognized
       visitor's alert is delayed by that window. This only controls Home
       Assistant notifications; HomeKit/Apple Home alerts are unaffected.
     trace:
@@ -113,7 +151,9 @@ automation:
     max: 5
     triggers:
       - trigger: mqtt
-        topic: frigate/reviews
+        topic: frigate/events
+        value_template: "{{ value_json.type | default('') }}"
+        payload: new
     variables:
       # A new or never-set input_text reports `unknown`; treat that as blank.
       names: >
@@ -122,33 +162,27 @@ automation:
            | map('trim') | reject('eq', '') | list }}
       recognition_window_seconds: 10
       known_seen: false
-      review_after: "{{ trigger.payload_json.after | default({}, true) }}"
-      review_before: "{{ trigger.payload_json.before | default({}, true) }}"
-      review_id: "{{ review_after.id | default('') }}"
-      detection_id: >-
-        {{ (review_after.data.detections | default([], true) | first)
-           if review_after.data.detections | default([], true) | length > 0
-           else '' }}
+      event_after: "{{ trigger.payload_json.after | default({}, true) }}"
+      event_id: "{{ event_after.id | default('') }}"
+      # Frigate sends sub_label as [name, score] (or a bare name).
+      initial_name: >-
+        {%- set sl = event_after.sub_label | default(none, true) -%}
+        {{ (sl if sl is string else (sl | first if sl else '')) | string | lower }}
     conditions:
-      - alias: "Front door alert-level review that newly includes a person"
+      - alias: "A person on the front door camera"
         condition: template
         value_template: >
-          {{ review_after.camera | default('') == 'front_door'
-             and review_after.severity | default('') == 'alert'
-             and 'person' in (review_after.data.objects | default([], true))
-             and (trigger.payload_json.type == 'new'
-                  or 'person' not in (review_before.data.objects | default([], true))) }}
-      - alias: "Not already attributed to a name on the skip list"
+          {{ event_after.camera | default('') == 'front_door'
+             and event_after.label | default('') == 'person' }}
+      - alias: "Not already named as someone on the skip list"
         condition: template
-        value_template: >
-          {{ (review_after.data.sub_labels | default([], true)
-              | map('lower') | select('in', names) | list | length) == 0 }}
+        value_template: "{{ initial_name not in names }}"
     actions:
       # An MQTT trigger's value_template sees only the message payload, not
-      # script variables, so the review id and names are checked here in a
-      # loop: each frigate/reviews message ends one wait, and the loop stops on a
-      # match or when the window closes. known_seen is defined at the top
-      # level, so the nested `variables` action updates it (HA 2025.4+).
+      # script variables, so the object id and names are checked here in a
+      # loop: each message ends one wait, and the loop stops on a match or when
+      # the window closes. known_seen is defined at the top level, so the nested
+      # `variables` action updates it (HA 2025.4+).
       - alias: "Give face recognition a moment to name the person"
         if:
           - condition: template
@@ -160,18 +194,27 @@ automation:
               sequence:
                 - wait_for_trigger:
                     - trigger: mqtt
-                      topic: frigate/reviews
+                      topic: frigate/events
+                    - trigger: mqtt
+                      topic: frigate/tracked_object_update
                   timeout:
                     seconds: "{{ [deadline - as_timestamp(now()), 0] | max }}"
                   continue_on_timeout: true
                 - variables:
                     known_seen: >-
-                      {%- set a = ((wait.trigger.payload_json | default({}, true)).after
-                                   | default({}, true))
+                      {%- set m = (wait.trigger.payload_json | default({}, true))
                                   if wait.trigger is not none else {} -%}
-                      {{ a.id | default('') == review_id
-                         and (a.data.sub_labels | default([], true)
-                              | map('lower') | select('in', names) | list | length) > 0 }}
+                      {%- if m.type | default('') == 'face' -%}
+                        {%- set obj_id = m.id | default('') -%}
+                        {%- set name = m.name | default('') -%}
+                      {%- else -%}
+                        {%- set a = m.after | default({}, true) -%}
+                        {%- set sl = a.sub_label | default(none, true) -%}
+                        {%- set obj_id = a.id | default('') -%}
+                        {%- set name = sl if sl is string else (sl | first if sl else '') -%}
+                      {%- endif -%}
+                      {{ known_seen or (obj_id == event_id
+                                        and (name | string | lower) in names) }}
               until:
                 - condition: template
                   value_template: "{{ known_seen or as_timestamp(now()) >= deadline }}"
@@ -185,8 +228,8 @@ automation:
               title: "Person at the front door"
               message: "Frigate saw a person at the front door."
               data:
-                image: "/api/frigate/notifications/{{ detection_id }}/thumbnail.jpg"
-                tag: "frigate_front_door_{{ review_id }}"
+                image: "/api/frigate/notifications/{{ event_id }}/thumbnail.jpg"
+                tag: "frigate_front_door_{{ event_id }}"
                 group: camera
                 url: /hassio/ingress/ccab4aaf_frigate-fa
                 clickAction: /hassio/ingress/ccab4aaf_frigate-fa

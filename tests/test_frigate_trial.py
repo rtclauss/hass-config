@@ -68,72 +68,23 @@ def _conditions_pass(automation: dict[str, Any], context: dict[str, Any]) -> boo
     )
 
 
-def _review(
+def _person_event(
     *,
     kind: str = "new",
     camera: str = "front_door",
-    severity: str = "alert",
-    objects: list[str] | None = None,
-    before_objects: list[str] | None = None,
-    sub_labels: list[str] | None = None,
+    label: str = "person",
+    sub_label: Any = None,
+    event_id: str = "1700000000.1-abc",
 ) -> dict[str, Any]:
-    def side(objs: list[str]) -> dict[str, Any]:
-        return {
-            "id": "1700000000.1-abc",
-            "camera": camera,
-            "severity": severity,
-            "data": {
-                "detections": ["1700000000.1-abc"],
-                "objects": objs,
-                "sub_labels": sub_labels or [],
-                "zones": [],
-            },
-        }
-
-    objs = objects if objects is not None else ["person"]
-    return {"type": kind, "before": side(before_objects if before_objects is not None else objs), "after": side(objs)}
+    after = {"id": event_id, "camera": camera, "label": label, "sub_label": sub_label}
+    return {"type": kind, "before": dict(after), "after": after}
 
 
 # --- camera_stack_switch ----------------------------------------------------
 
 
-def test_switch_script_stops_before_it_starts_and_waits_for_the_coral() -> None:
-    script = _package()["script"]["camera_stack_switch"]
-    steps = script["sequence"]
-    kinds = [
-        "stop" if any(a.get("action") == "hassio.app_stop" for a in _walk(step)) else
-        "delay" if "delay" in step else
-        "start" if any(a.get("action") == "hassio.app_start" for a in _walk(step)) else "?"
-        for step in steps
-    ]
-    assert kinds == ["stop", "stop", "delay", "start"]
-    assert script["mode"] == "single"
-    assert script["variables"]["scrypted_app"] == SCRYPTED_APP
-    assert script["variables"]["frigate_app"] == FRIGATE_APP
-    assert script["variables"]["coral_release_seconds"] >= 10
-
-
-def test_switch_script_only_stops_the_side_that_is_not_the_target() -> None:
-    steps = _package()["script"]["camera_stack_switch"]["sequence"]
-    stop_scrypted, stop_frigate = steps[0], steps[1]
-    assert "stack != 'scrypted'" in stop_scrypted["if"][0]["value_template"]
-    assert stop_scrypted["then"][0]["data"]["app"] == "{{ scrypted_app }}"
-    assert "stack != 'frigate'" in stop_frigate["if"][0]["value_template"]
-    assert stop_frigate["then"][0]["data"]["app"] == "{{ frigate_app }}"
-    # A missing/stopped app must not abort the swap.
-    assert stop_scrypted["then"][0]["continue_on_error"] is True
-    assert stop_frigate["then"][0]["continue_on_error"] is True
-
-
-def test_switch_script_offers_none_and_starts_exactly_the_requested_stack() -> None:
-    script = _package()["script"]["camera_stack_switch"]
-    assert script["fields"]["stack"]["selector"]["select"]["options"] == ["scrypted", "frigate", "none"]
-    choices = script["sequence"][3]["choose"]
-    started = {
-        re.search(r"stack == '(\w+)'", c["conditions"][0]["value_template"]).group(1): c["sequence"][0]["data"]["app"]
-        for c in choices
-    }
-    assert started == {"scrypted": "{{ scrypted_app }}", "frigate": "{{ frigate_app }}"}
+def _switch() -> dict[str, Any]:
+    return _package()["script"]["camera_stack_switch"]
 
 
 def _walk(step: dict[str, Any]):
@@ -146,39 +97,123 @@ def _walk(step: dict[str, Any]):
             yield from _walk(child)
 
 
+def _run_switch(stack: str, scrypted: str, frigate: str, stop_confirms: bool = True) -> list[str]:
+    """Walk the swap script the way Home Assistant would, for one starting state.
+
+    Returns the actions taken; a `stop` with error ends the run as "ERROR".
+    """
+    script = _switch()
+    states = {script["variables"]["scrypted_running"]: scrypted, script["variables"]["frigate_running"]: frigate}
+    apps = {script["variables"]["scrypted_app"]: script["variables"]["scrypted_running"],
+            script["variables"]["frigate_app"]: script["variables"]["frigate_running"]}
+    ctx: dict[str, Any] = dict(script["variables"], stack=stack, is_state=lambda e, v: states.get(e) == v)
+    log: list[str] = []
+
+    class Stop(Exception):
+        pass
+
+    def run(steps: list[dict[str, Any]]) -> None:
+        for step in steps:
+            if "if" in step:
+                if all(_render(c["value_template"], ctx) is True for c in step["if"]):
+                    run(step["then"])
+            elif "choose" in step:
+                for option in step["choose"]:
+                    if all(_render(c["value_template"], ctx) is True for c in option["conditions"]):
+                        run(option["sequence"])
+                        break
+            elif "stop" in step:
+                log.append("ERROR")
+                raise Stop
+            elif "wait_template" in step:
+                ctx["wait"] = {"completed": _render(step["wait_template"], ctx) is True}
+            elif "delay" in step:
+                log.append("delay")
+            elif step.get("action") in ("hassio.app_stop", "hassio.app_start"):
+                app = _render(step["data"]["app"], ctx)
+                verb = step["action"].split("_")[-1]
+                log.append(f"{verb} {app}")
+                if verb == "start" or stop_confirms:
+                    states[apps[app]] = "on" if verb == "start" else "off"
+
+    try:
+        run(script["sequence"])
+    except Stop:
+        pass
+    return log
+
+
+def test_swap_to_frigate_stops_scrypted_waits_then_starts_frigate() -> None:
+    assert _run_switch("frigate", scrypted="on", frigate="off") == [
+        "stop 09e60fb6_scrypted",
+        "delay",
+        "start ccab4aaf_frigate-fa",
+    ]
+    assert _run_switch("scrypted", scrypted="off", frigate="on") == [
+        "stop ccab4aaf_frigate-fa",
+        "delay",
+        "start 09e60fb6_scrypted",
+    ]
+
+
+def test_swap_fails_closed_when_a_stop_is_not_confirmed() -> None:
+    # The stop is sent but the running sensor never reports off: nothing starts.
+    assert _run_switch("frigate", scrypted="on", frigate="off", stop_confirms=False) == [
+        "stop 09e60fb6_scrypted",
+        "ERROR",
+    ]
+    # An unavailable sensor is never treated as stopped.
+    assert _run_switch("frigate", scrypted="unavailable", frigate="off", stop_confirms=False)[-1] == "ERROR"
+
+
+def test_swap_skips_apps_already_in_the_wanted_state() -> None:
+    assert _run_switch("frigate", scrypted="off", frigate="on") == []
+    assert _run_switch("none", scrypted="on", frigate="on") == [
+        "stop 09e60fb6_scrypted",
+        "stop ccab4aaf_frigate-fa",
+    ]
+
+
+def test_swap_never_ignores_supervisor_errors() -> None:
+    for step in _walk({"sequence": _switch()["sequence"]}):
+        if str(step.get("action", "")).startswith("hassio."):
+            assert "continue_on_error" not in step, step
+    assert _switch()["variables"]["coral_release_seconds"] >= 10
+    assert _switch()["mode"] == "single"
+    assert _switch()["fields"]["stack"]["selector"]["select"]["options"] == ["scrypted", "frigate", "none"]
+
+
 # --- front door person alert ------------------------------------------------
+
+
+def test_person_alert_uses_events_that_frigate_publishes_with_recording_off() -> None:
+    # Frigate 0.18 publishes no review messages for a camera with recording off.
+    text = PACKAGE.read_text(encoding="utf-8")
+    assert "frigate/reviews" not in text
+    trigger = _automation("frigate_front_door_person_alert_unless_known")["triggers"][0]
+    assert trigger["topic"] == "frigate/events"
+    assert trigger["payload"] == "new"
 
 
 def test_person_alert_fires_for_a_new_front_door_person() -> None:
     auto = _automation("frigate_front_door_person_alert_unless_known")
-    assert _conditions_pass(auto, _context(auto, _review(), names=""))
+    assert _conditions_pass(auto, _context(auto, _person_event(), names=""))
 
 
-def test_person_alert_ignores_other_cameras_severities_and_non_people() -> None:
+def test_person_alert_ignores_other_cameras_and_non_people() -> None:
     auto = _automation("frigate_front_door_person_alert_unless_known")
-    for payload in (
-        _review(camera="dining_room"),
-        _review(severity="detection"),
-        _review(objects=["car"]),
-    ):
+    for payload in (_person_event(camera="dining_room"), _person_event(label="car")):
         assert not _conditions_pass(auto, _context(auto, payload, names=""))
-
-
-def test_person_alert_fires_once_when_a_person_joins_an_existing_review() -> None:
-    auto = _automation("frigate_front_door_person_alert_unless_known")
-    joined = _review(kind="update", objects=["car", "person"], before_objects=["car"])
-    assert _conditions_pass(auto, _context(auto, joined, names=""))
-    repeated = _review(kind="update", objects=["car", "person"], before_objects=["car", "person"])
-    assert not _conditions_pass(auto, _context(auto, repeated, names=""))
 
 
 def test_person_alert_is_skipped_when_a_listed_name_is_already_attached() -> None:
     auto = _automation("frigate_front_door_person_alert_unless_known")
-    known = _review(sub_labels=["Example"])
-    assert not _conditions_pass(auto, _context(auto, known, names="example, other"))
-    # Not on the list: still alerts, and a blank list never suppresses.
-    assert _conditions_pass(auto, _context(auto, known, names="other"))
-    assert _conditions_pass(auto, _context(auto, known, names=""))
+    for sub_label in (["Example", 0.91], "Example"):
+        known = _person_event(sub_label=sub_label)
+        assert not _conditions_pass(auto, _context(auto, known, names="example, other"))
+        # Not on the list: still alerts, and a blank list never suppresses.
+        assert _conditions_pass(auto, _context(auto, known, names="other"))
+        assert _conditions_pass(auto, _context(auto, known, names=""))
 
 
 def _wait_loop(auto: dict[str, Any]) -> dict[str, Any]:
@@ -195,47 +230,54 @@ def test_person_alert_waits_only_when_names_are_configured() -> None:
     loop = _wait_loop(auto)
     wait = loop["sequence"][0]
     assert wait["continue_on_timeout"] is True
-    assert wait["wait_for_trigger"][0]["topic"] == "frigate/reviews"
+    assert [t["topic"] for t in wait["wait_for_trigger"]] == ["frigate/events", "frigate/tracked_object_update"]
     assert "known_seen or as_timestamp(now()) >= deadline" in loop["until"][0]["value_template"]
 
-    # Notify unless a listed name was seen; with no names the wait never runs.
     gate = notify_step["if"][0]["value_template"]
     assert _render(gate, {"known_seen": False}) is True
     assert _render(gate, {"known_seen": True}) is False
 
 
-def test_wait_trigger_does_not_rely_on_script_variables() -> None:
+def test_wait_triggers_do_not_rely_on_script_variables() -> None:
     # Home Assistant renders an MQTT trigger's value_template with the message
-    # payload only, so a filter there cannot see review_id or names.
-    trigger = _wait_loop(_automation("frigate_front_door_person_alert_unless_known"))["sequence"][0][
+    # payload only, so a filter there cannot see event_id or names.
+    for trigger in _wait_loop(_automation("frigate_front_door_person_alert_unless_known"))["sequence"][0][
         "wait_for_trigger"
-    ][0]
-    assert "value_template" not in trigger
-    assert "payload" not in trigger
+    ]:
+        assert "value_template" not in trigger
+        assert "payload" not in trigger
 
 
-def test_wait_loop_flags_only_the_same_review_with_a_listed_name() -> None:
+def test_wait_loop_flags_only_the_same_object_with_a_listed_name() -> None:
     template = _wait_loop(_automation("frigate_front_door_person_alert_unless_known"))["sequence"][1][
         "variables"
     ]["known_seen"]
 
-    def seen(trigger: Any) -> Any:
-        return _render(template, {"wait": {"trigger": trigger}, "review_id": "r1", "names": ["example"]})
+    def seen(payload: Any) -> Any:
+        trigger = None if payload is None else {"payload_json": payload}
+        return _render(
+            template,
+            {"wait": {"trigger": trigger}, "event_id": "e1", "names": ["example"], "known_seen": False},
+        )
 
-    def message(after_id: str, sub_labels: list[str]) -> dict[str, Any]:
-        return {"payload_json": {"after": {"id": after_id, "data": {"sub_labels": sub_labels}}}}
+    def event(obj_id: str, sub_label: Any) -> dict[str, Any]:
+        return {"type": "update", "after": {"id": obj_id, "sub_label": sub_label}}
 
-    assert seen(message("r1", ["Example"])) is True
-    assert seen(message("r1", [])) is False
-    assert seen(message("r2", ["Example"])) is False
+    assert seen(event("e1", ["Example", 0.9])) is True
+    assert seen(event("e1", "Example")) is True
+    assert seen({"type": "face", "id": "e1", "name": "Example", "score": 0.9}) is True
+    assert seen(event("e1", None)) is False
+    assert seen(event("e2", ["Example", 0.9])) is False
+    assert seen({"type": "face", "id": "e2", "name": "Example"}) is False
+    assert seen({"type": "classification", "id": "e1", "sub_label": "raccoon"}) is False
     assert seen(None) is False  # the wait timed out
 
 
 def test_unset_helper_states_mean_no_names() -> None:
     auto = _automation("frigate_front_door_person_alert_unless_known")
     for raw in ("unknown", "unavailable", "", " , "):
-        assert _context(auto, _review(), names=raw)["names"] == []
-    assert _context(auto, _review(), names="Example, Other ")["names"] == ["example", "other"]
+        assert _context(auto, _person_event(), names=raw)["names"] == []
+    assert _context(auto, _person_event(), names="Example, Other ")["names"] == ["example", "other"]
 
 
 def test_helper_for_names_is_a_blank_runtime_value() -> None:
