@@ -120,6 +120,7 @@ when its condition is false or already handled:
 | `AppDaemon RTL-SDR watchdog` | `[DRY RUN]` staged restart/shutdown descriptions | Rollout diagnostic. Current docs require every-stage observation; preserve dry-run safety and revise rollout policy explicitly before quieting it |
 | `utilities` | Generic stale-entity list | Diagnostic until actual loss of required function is established; unchanged state alone is not failed reporting |
 | `camera`, `alerts` | Pet spotted, motion snapshot | Optional activity; relevant armed-away security evidence belongs on the existing incident; preserve guest privacy |
+| `frigate` (trial) | Front-door person (skipped for listed names), raccoon under deck, pet spotted | Owner-requested trial alerts; inert while Frigate is stopped; open the Frigate app page; pet alert mirrors the `camera` one |
 | `cleaning`, UI Live Activities | Cleaning/progress/phase/completed updates | Silent ongoing activity only; exception requiring help is a separate task |
 | `alerts` | Shared-notification TV mirror | Amplification, not a new task; restrict to selected urgent incidents in routing work |
 | `house_mode` | Generic caller-provided transition message | Classify the caller's task; normal transitions should not inject success pushes |
