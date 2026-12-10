@@ -75,11 +75,21 @@ def _oversized_events(count: int = 150, description_chars: int = 4000) -> list[d
     return events
 
 
-def _compact(events) -> str:
+def _compact(events, **kwargs) -> str:
     template = _env().from_string(
-        "{% from 'trip_events.jinja' import compact_events_json %}{{ compact_events_json(events) }}"
+        "{% from 'trip_events.jinja' import compact_events_json %}{{ compact_events_json(events, **kwargs) }}"
     )
-    return template.render(events=events)
+    return template.render(events=events, kwargs=kwargs)
+
+
+def _appointment(index: int) -> dict:
+    return {
+        "summary": f"Dentist {index}",
+        "description": "Bring insurance card. " * 40,
+        "location": "Clinic",
+        "start": "2027-01-05T09:00:00-06:00",
+        "end": "2027-01-05T10:00:00-06:00",
+    }
 
 
 def test_raw_fixture_exceeds_the_template_cap() -> None:
@@ -99,7 +109,7 @@ def test_coordinator_variables_stay_under_the_cap(name: str) -> None:
 
     assert len(rendered.encode("utf-8")) < TEMPLATE_OUTPUT_LIMIT
     rows = json.loads(rendered)
-    assert len(rows) == 120
+    assert len(rows) == 150
     assert rows[0]["start"] == "2027-01-01T08:00:00-06:00"
     assert set(rows[0]) == {"summary", "description", "location", "start", "end"}
 
@@ -168,3 +178,58 @@ def test_markers_in_long_summaries_and_locations_survive_the_trim() -> None:
     assert row["summary"].startswith("MSP → SEA • DL 1234")
     for keyword in ("friend", "#vacation", "vacation"):
         assert keyword in text, keyword
+
+
+def test_ordinary_appointments_never_crowd_out_a_trip() -> None:
+    outbound = {
+        "summary": "MSP → LIS • TP 1234",
+        "description": "Booking code: OUT123",
+        "start": "2027-04-01T17:00:00-05:00",
+        "end": "2027-04-02T08:00:00+01:00",
+    }
+    return_home = {
+        "summary": "LIS → MSP • TP 4321",
+        "description": "Booking code: RET123",
+        "start": "2027-04-10T11:00:00+01:00",
+        "end": "2027-04-10T16:00:00-05:00",
+    }
+    block = {"summary": "Lisbon", "start": "2027-04-01", "end": "2027-04-10"}
+    events = [_appointment(index) for index in range(500)] + [outbound, block, return_home]
+
+    rows = json.loads(_compact(events))
+
+    assert [row["summary"] for row in rows] == ["MSP → LIS • TP 1234", "Lisbon", "LIS → MSP • TP 4321"]
+
+
+def test_every_kind_of_trip_signal_is_kept() -> None:
+    events = [
+        {"summary": "Flight to Denver", "start": "2027-01-01T08:00:00-06:00", "end": "2027-01-01T10:00:00-06:00"},
+        {"summary": "Flight: Boston to Chicago", "start": "2027-01-02T08:00:00-06:00", "end": "2027-01-02T10:00:00-06:00"},
+        {"summary": "Trip planning", "start": "2027-01-03T08:00:00-06:00", "end": "2027-01-03T10:00:00-06:00"},
+        {"summary": "Dinner", "location": "Hotel Ivy", "start": "2027-01-04T18:00:00-06:00", "end": "2027-01-04T20:00:00-06:00"},
+        {"summary": "Bonspiel", "start": "2027-01-05", "end": "2027-01-08"},
+        _appointment(1),
+    ]
+
+    rows = json.loads(_compact(events))
+
+    assert [row["summary"] for row in rows] == [
+        "Flight to Denver",
+        "Flight: Boston to Chicago",
+        "Trip planning",
+        "Dinner",
+        "Bonspiel",
+    ]
+
+
+def test_budget_keeps_the_soonest_events() -> None:
+    events = [
+        {"summary": f"Trip {index}", "start": f"2027-01-{1 + index:02d}", "end": f"2027-01-{2 + index:02d}"}
+        for index in range(20)
+    ]
+
+    rows = json.loads(_compact(events, budget_bytes=600))
+
+    assert 0 < len(rows) < 20
+    assert [row["summary"] for row in rows] == [f"Trip {index}" for index in range(len(rows))]
+    assert len(json.dumps(rows, ensure_ascii=False)) <= 600

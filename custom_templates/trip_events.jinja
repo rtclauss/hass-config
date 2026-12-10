@@ -6,18 +6,24 @@
   responses with to_json (issue #1285). One long itinerary description was
   enough to abort the run and leave every trip sensor stale.
 
-  compact_events_json keeps only the fields the trip sensors read (summary,
-  description, location, start, end), caps the event count, and trims long
-  descriptions, summaries, and locations. When any of those is trimmed, the
-  description gets a suffix naming every keyword the trip and flight rules look
-  for that appeared anywhere in the full summary, description, or location (see
-  trip_text_markers), because the rules match on all three joined. Trimming
-  therefore never changes which events count as a vacation, a lodging stay, a
-  friend's itinerary, or a flight. Descriptions at or under the limit pass
-  through unchanged when all three fit.
+  compact_events_json does three things:
 
-  Worst case: 120 events x (500 description + ~200 markers + 200 summary +
-  300 location + timestamps and JSON keys) stays near 150 KB, well under the cap.
+  1. Drops events no trip rule can match. Every rule in the coordinator needs
+     one of: a keyword from trip_text_markers somewhere in the summary,
+     description, or location; a flight-shaped summary ('→', 'flight to ',
+     'flight: '); or an all-day event (vacation/curling/trip blocks). Anything
+     else is an ordinary appointment that can never become a trip, flight,
+     lodging stay, or vacation, so dropping it changes no sensor and keeps
+     ordinary appointments from using up the budget.
+  2. Keeps only the fields the rules read (summary, description, location,
+     start, end) and trims long ones. When any field is trimmed, the
+     description gets a suffix naming every keyword found in the full text,
+     because the rules match on all three fields joined. Trimming therefore
+     never changes a classification.
+  3. Stops adding events once the output nears budget_bytes. With the
+     irrelevant events gone this only happens with well over a hundred travel
+     events in the window, and events are in start order, so the soonest trips
+     (and their return flights) are the ones kept.
 -#}
 {%- set trip_text_markers = [
   '#vacation', 'vacation', ' trip', 'travel', 'out of town', 'pto', 'ooo',
@@ -25,28 +31,43 @@
   'friend', 'synced by flighty', 'created from an email you received in gmail',
   'booking code:', 'flight time ', 'nocharge'
 ] -%}
-{%- macro compact_events_json(events, max_events=120, description_chars=500, summary_chars=200, location_chars=300) -%}
+{%- macro compact_events_json(events, budget_bytes=200000, description_chars=500, summary_chars=200, location_chars=300) -%}
   {%- set source = events if (events is iterable and events is not string and events is not mapping) else [] -%}
-  {%- set ns = namespace(rows=[]) -%}
+  {%- set ns = namespace(rows=[], size=2, full=false) -%}
   {%- for event in source -%}
-    {%- if event is mapping and ns.rows | length < max_events -%}
+    {%- if event is mapping and not ns.full -%}
       {%- set summary = event.summary | default('', true) | string -%}
       {%- set description = event.description | default('', true) | string -%}
       {%- set location = event.location | default('', true) | string -%}
-      {%- if summary | length > summary_chars or description | length > description_chars or location | length > location_chars -%}
-        {%- set full_text = (' ' ~ ([summary, description, location] | join(' '))) | lower -%}
-        {%- set found = trip_text_markers | select('in', full_text) | list -%}
-        {%- set description = description[:description_chars] ~ ((' … ' ~ (found | join(' ; '))) if found else ' …') -%}
+      {%- set start = event.start.dateTime | default(event.start.date, true) | default(event.start, true) | string -%}
+      {%- set end = event.end.dateTime | default(event.end.date, true) | default(event.end, true) | string -%}
+      {%- set summary_lower = summary | lower -%}
+      {%- set full_text = (' ' ~ ([summary, description, location] | join(' '))) | lower -%}
+      {%- set found = trip_text_markers | select('in', full_text) | list -%}
+      {%- set relevant = (found | count > 0)
+            or '→' in summary
+            or summary_lower.startswith('flight to ')
+            or summary_lower.startswith('flight: ')
+            or (start != '' and 'T' not in start) -%}
+      {%- if relevant -%}
+        {%- if summary | length > summary_chars or description | length > description_chars or location | length > location_chars -%}
+          {%- set description = description[:description_chars] ~ ((' … ' ~ (found | join(' ; '))) if found else ' …') -%}
+        {%- endif -%}
+        {%- set row = {
+          'summary': summary[:summary_chars],
+          'description': description,
+          'location': location[:location_chars],
+          'start': start,
+          'end': end
+        } -%}
+        {%- set row_size = (row | to_json | length) + 1 -%}
+        {%- if ns.size + row_size > budget_bytes -%}
+          {%- set ns.full = true -%}
+        {%- else -%}
+          {%- set ns.rows = ns.rows + [row] -%}
+          {%- set ns.size = ns.size + row_size -%}
+        {%- endif -%}
       {%- endif -%}
-      {%- set start = event.start.dateTime | default(event.start.date, true) | default(event.start, true) -%}
-      {%- set end = event.end.dateTime | default(event.end.date, true) | default(event.end, true) -%}
-      {%- set ns.rows = ns.rows + [{
-        'summary': summary[:summary_chars],
-        'description': description,
-        'location': location[:location_chars],
-        'start': start | string,
-        'end': end | string
-      }] -%}
     {%- endif -%}
   {%- endfor -%}
   {{- ns.rows | to_json -}}
