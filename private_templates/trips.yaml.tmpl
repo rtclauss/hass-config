@@ -2345,28 +2345,31 @@ template:
         response_variable: work_trip_event_window
       - variables:
           curling_events: >-
+            {% from 'trip_events.jinja' import compact_events_json %}
             {% if curling_event_window is mapping and curling_event_window.events is defined %}
-              {{ curling_event_window.events | to_json }}
+              {{ compact_events_json(curling_event_window.events) }}
             {% elif curling_event_window is mapping and curling_event_window['calendar.curling'] is defined and curling_event_window['calendar.curling'].events is defined %}
-              {{ curling_event_window['calendar.curling'].events | to_json }}
+              {{ compact_events_json(curling_event_window['calendar.curling'].events) }}
             {% else %}
-              {{ [] | to_json }}
+              {{ compact_events_json([]) }}
             {% endif %}
           personal_events: >-
+            {% from 'trip_events.jinja' import compact_events_json %}
             {% if personal_event_window is mapping and personal_event_window.events is defined %}
-              {{ personal_event_window.events | to_json }}
+              {{ compact_events_json(personal_event_window.events) }}
             {% elif personal_event_window is mapping and personal_event_window['calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@'] is defined and personal_event_window['calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@'].events is defined %}
-              {{ personal_event_window['calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@'].events | to_json }}
+              {{ compact_events_json(personal_event_window['calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@'].events) }}
             {% else %}
-              {{ [] | to_json }}
+              {{ compact_events_json([]) }}
             {% endif %}
           work_trip_events: >-
+            {% from 'trip_events.jinja' import compact_events_json %}
             {% if work_trip_event_window is mapping and work_trip_event_window.events is defined %}
-              {{ work_trip_event_window.events | to_json }}
+              {{ compact_events_json(work_trip_event_window.events) }}
             {% elif work_trip_event_window is mapping and work_trip_event_window['calendar.work_trip'] is defined and work_trip_event_window['calendar.work_trip'].events is defined %}
-              {{ work_trip_event_window['calendar.work_trip'].events | to_json }}
+              {{ compact_events_json(work_trip_event_window['calendar.work_trip'].events) }}
             {% else %}
-              {{ [] | to_json }}
+              {{ compact_events_json([]) }}
             {% endif %}
           curling_events_list: >-
             {{ (curling_events | default('[]', true) | string | trim | from_json) }}

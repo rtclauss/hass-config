@@ -1,0 +1,49 @@
+{#-
+  Compact calendar.get_events results for the trip coordinator (packages/trips.yaml).
+
+  Home Assistant refuses any template output over 262144 bytes, and the trip
+  coordinator used to serialize the whole 180-day Curling, Personal, and Work
+  responses with to_json (issue #1285). One long itinerary description was
+  enough to abort the run and leave every trip sensor stale.
+
+  compact_events_json keeps only the fields the trip sensors read (summary,
+  description, location, start, end), caps the event count, and trims long
+  descriptions. A trimmed description keeps every keyword the trip and flight
+  rules look for that appeared anywhere in the full text (see trip_text_markers),
+  so trimming never changes which events count as a vacation, a lodging stay, a
+  friend's itinerary, or a flight. Descriptions at or under the limit pass
+  through unchanged.
+
+  Worst case: 120 events x (500 description + ~200 markers + 200 summary +
+  300 location + timestamps and JSON keys) stays near 150 KB, well under the cap.
+-#}
+{%- set trip_text_markers = [
+  '#vacation', 'vacation', ' trip', 'travel', 'out of town', 'pto', 'ooo',
+  'stay at', 'hotel', 'airbnb', 'lodging', 'resort', ' inn', 'check-in', 'check out',
+  'friend', 'synced by flighty', 'created from an email you received in gmail',
+  'booking code:', 'flight time ', 'nocharge'
+] -%}
+{%- macro compact_events_json(events, max_events=120, description_chars=500) -%}
+  {%- set source = events if (events is iterable and events is not string and events is not mapping) else [] -%}
+  {%- set ns = namespace(rows=[]) -%}
+  {%- for event in source -%}
+    {%- if event is mapping and ns.rows | length < max_events -%}
+      {%- set description = event.description | default('', true) | string -%}
+      {%- if description | length > description_chars -%}
+        {%- set full_text = (' ' ~ description) | lower -%}
+        {%- set found = trip_text_markers | select('in', full_text) | list -%}
+        {%- set description = description[:description_chars] ~ ((' … ' ~ (found | join(' ; '))) if found else ' …') -%}
+      {%- endif -%}
+      {%- set start = event.start.dateTime | default(event.start.date, true) | default(event.start, true) -%}
+      {%- set end = event.end.dateTime | default(event.end.date, true) | default(event.end, true) -%}
+      {%- set ns.rows = ns.rows + [{
+        'summary': (event.summary | default('', true) | string)[:200],
+        'description': description,
+        'location': (event.location | default('', true) | string)[:300],
+        'start': start | string,
+        'end': end | string
+      }] -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{- ns.rows | to_json -}}
+{%- endmacro -%}
