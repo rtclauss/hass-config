@@ -60,6 +60,7 @@ external entity WakeupAudioContext {
     -- has been issued.
     group_playing_requested_source: Boolean
     primary_retry_attempted: Boolean
+    bedroom_audio_playing: Boolean
 }
 
 ------------------------------------------------------------
@@ -278,20 +279,34 @@ rule OpenBlindsDuringWakeupTransition {
 rule PrepareMorningAudioGroup {
     when: MorningAudioRequested(program, target_room)
     ensures:
-        if target_room = bathroom:
-            WakeupAudioGroupPrepared(bathroom_only)
+        if wakeup_context.guest_mode_enabled:
+            WakeupAudioGroupPrepared(bedroom_and_bathroom)
         else:
-            if wakeup_context.guest_mode_enabled:
-                WakeupAudioGroupPrepared(bedroom_and_bathroom)
-            else:
-                WakeupAudioGroupPrepared(bedroom_bathroom_office_den)
+            WakeupAudioGroupPrepared(bedroom_bathroom_office_den)
     @guidance
-        -- Bedroom-suite wake-up audio should prepare its intended speaker group
-        -- before playback begins and should not trigger a second regroup once
-        -- playback is already underway unless an explicit recovery path needs it.
+        -- Owner-approved 2026-12-10: morning audio plays everywhere in the
+        -- wake group when guest mode is off, whether the alarm or the first
+        -- bathroom visit (target_room) requested it; Tiki Room stays out.
+        -- Preparing the group must first release any still-active whole-house
+        -- or guest sync group holding a wake-group speaker (a held speaker
+        -- silently refuses the join), then verify every member joined, retry
+        -- once, and notify if a member is still missing.
         -- Bathroom-triggered follow-up audio should stay independent from the
-        -- owner-suite light ramp and should not depend on regrouping the wider
-        -- bedroom wake-up audio zone.
+        -- owner-suite light ramp.
+}
+
+rule MorningAudioFollowsResident {
+    when: ResidentEnteredWakeGroupRoom(room)
+    requires: wakeup.wakeup_alarm_firing or wakeup.morning_routine_started
+    requires: wakeup_audio.bedroom_audio_playing
+    requires: room = bathroom or not wakeup_context.guest_mode_enabled
+    ensures: WakeupAudioRoomJoined(room)
+    @guidance
+        -- Before noon, walking into the bathroom, office, or den while the
+        -- bedroom-led morning audio plays adds that room to the group in
+        -- sync, at its wake-up volume (office capped at
+        -- config.office_wakeup_peak_volume_percent). The first bathroom visit
+        -- is left to StartBathroomMorningRoutine so its volume strategy wins.
 }
 
 rule RequestWakeupAudioPlayback {

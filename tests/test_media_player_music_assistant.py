@@ -992,3 +992,66 @@ def test_arrival_fingerprint_is_captured_after_the_arrival_delay() -> None:
     assert fingerprint_index < play_index, (
         "fingerprint must be captured before the play request"
     )
+
+
+def test_prime_wake_group_releases_active_sync_groups_before_joining() -> None:
+    block = _script_block("music_assistant_prime_wake_group")
+
+    # 2026-12-10: arrival audio left ma_group_everywhere playing all night, so
+    # the wake-up join was silently ignored for its members. Active MA sync
+    # groups holding a wake member are found by prefix and released first.
+    assert "player.entity_id.startswith('media_player.ma_group_')" in block
+    assert "select('in', group_members)" in block
+    assert 'entity_id: "{{ conflicting_sync_groups }}"' in block
+    assert "action: media_player.turn_off" in block
+    assert block.index("conflicting_sync_groups | count > 0") < block.index(
+        "action: media_player.join"
+    )
+    assert 'entity_id: "{{ wanted_followers }}"' in block
+    # No group entity is hardcoded.
+    assert "media_player.ma_group_everywhere" not in block
+    assert "media_player.ma_group_guest" not in block
+
+
+def test_prime_wake_group_verifies_join_and_retries_then_notifies() -> None:
+    block = _script_block("music_assistant_prime_wake_group")
+
+    assert block.count("reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])") >= 3
+    assert "continue_on_timeout: true" in block
+    assert 'group_members: "{{ missing_followers }}"' in block
+    assert "notification_id: wake_group_incomplete" in block
+
+
+def test_join_morning_room_adds_one_room_at_capped_volume() -> None:
+    block = _script_block("music_assistant_join_morning_room")
+
+    assert "mode: queued" in block
+    assert "room_player not in (state_attr('media_player.ma_bedroom', 'group_members') or [])" in block
+    assert "0.07 if room_player == 'media_player.ma_office' else 0.25" in block
+    assert block.index("action: media_player.unjoin") < block.index("action: media_player.join")
+    assert "entity_id: media_player.ma_bedroom" in block
+    assert "media_player.ma_tiki_room" not in block
+
+
+def test_morning_audio_follows_resident_between_wake_group_rooms() -> None:
+    block = _automation_block("morning_audio_follows_resident")
+
+    for token in (
+        "entity_id: binary_sensor.owner_suite_bathroom_room_occupancy",
+        "room_player: media_player.ma_bathroom",
+        "entity_id: binary_sensor.office_confident_occupancy",
+        "room_player: media_player.ma_office",
+        "entity_id: binary_sensor.den_confident_occupancy",
+        "room_player: media_player.ma_den",
+        'before: "12:00:00"',
+        "entity_id: input_boolean.wakeup_alarm_firing",
+        "entity_id: input_boolean.morning_routine",
+        "entity_id: media_player.ma_bedroom\n        state: \"playing\"",
+        "entity_id: input_boolean.guest_mode",
+        "action: script.music_assistant_join_morning_room",
+        "mode: queued",
+    ):
+        assert token in block
+    # The first bathroom visit is left to play_music_in_bathroom_when_up.
+    assert "states.input_boolean.morning_routine.last_changed" in block
+    assert "media_player.ma_tiki_room" not in block

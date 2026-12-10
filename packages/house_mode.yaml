@@ -495,6 +495,27 @@ script:
                   - condition: template
                     value_template: "{{ not guest_context_enabled }}"
                 sequence:
+                  # Whole-house audio (e.g. arrival music on
+                  # ma_group_everywhere) puts the office, den and tiki room in
+                  # the bedroom's group, which the membership walk below would
+                  # then protect, so they played all night on 2026-12-10.
+                  # Detach the non-suite rooms first so only bedroom-suite
+                  # audio stays protected.
+                  - variables:
+                      non_suite_rooms_grouped_with_bedroom: >-
+                        {{ ['media_player.ma_office', 'media_player.ma_den', 'media_player.ma_tiki_room']
+                           | select('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                           | list }}
+                  - if:
+                      - condition: template
+                        value_template: "{{ non_suite_rooms_grouped_with_bedroom | count > 0 }}"
+                    then:
+                      - continue_on_error: true
+                        action: media_player.unjoin
+                        target:
+                          entity_id: "{{ non_suite_rooms_grouped_with_bedroom }}"
+                      - delay:
+                          seconds: 2
                   - variables:
                       bedroom_audio_pause_targets: >-
                         {%- set bedroom_entity = 'media_player.ma_bedroom' -%}
