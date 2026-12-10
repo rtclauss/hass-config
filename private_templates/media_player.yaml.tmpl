@@ -1530,6 +1530,20 @@ script:
                        | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
                        | list | join(', ') }}
                     to the bedroom speaker group.
+      # A recovered group clears an earlier morning's notice silently, so only
+      # an outstanding problem stays actionable (notification policy: a
+      # recovery updates the original alert rather than leaving it stale).
+      - alias: "Clear a stale incomplete-group notice once every follower joined"
+        if:
+          - condition: template
+            value_template: >-
+              {{ wanted_followers
+                 | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                 | list | count == 0 }}
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: wake_group_incomplete
 
   music_assistant_join_morning_room:
     alias: "Join a room to the playing morning audio"

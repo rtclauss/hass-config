@@ -1022,6 +1022,18 @@ def test_prime_wake_group_verifies_join_and_retries_then_notifies() -> None:
     assert "notification_id: wake_group_incomplete" in block
 
 
+def test_prime_wake_group_clears_the_incomplete_notice_after_recovery() -> None:
+    block = _script_block("music_assistant_prime_wake_group")
+
+    create = block.index("action: persistent_notification.create")
+    dismiss = block.index("action: persistent_notification.dismiss")
+    # The dismiss runs after the create path, gated on the group being whole.
+    assert create < dismiss
+    tail = block[dismiss - 600 : dismiss + 200]
+    assert "| list | count == 0 }}" in tail
+    assert "notification_id: wake_group_incomplete" in block[dismiss:]
+
+
 def test_join_morning_room_adds_one_room_at_capped_volume() -> None:
     block = _script_block("music_assistant_join_morning_room")
 

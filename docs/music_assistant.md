@@ -47,7 +47,8 @@ Behavior (what plays when) is owned by `specs/alarm_wakeup.allium` and
   `ma_group_*` player that holds a wake member, unjoins the wake followers, and
   then joins. It verifies the bedroom's `group_members`, retries the missing
   rooms once, and raises the `wake_group_incomplete` notification if a room
-  still did not join.
+  still did not join. A later preparation that confirms every room joined
+  dismisses that notice, so it never reports a group that has recovered.
 - **Morning audio follows the resident.** With guest mode off, the
   bathroom-triggered morning routine uses the same four-room wake group as the
   alarm. Before noon, while the bedroom is playing and the alarm or morning
