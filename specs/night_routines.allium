@@ -104,6 +104,14 @@ config {
     owner_suite_blinds_sunset_window_start_lead: Duration = 45.minutes
     owner_suite_blinds_sunset_window_end_lag: Duration = 2.minutes
     owner_suite_blinds_sunset_window_duration: Duration = owner_suite_blinds_sunset_window_start_lead + owner_suite_blinds_sunset_window_end_lag
+    -- CPAP "running" means its smart-plug draw exceeds this, sustained
+    -- 10 seconds. Owner-approved 2026-12-10 for the replacement CPAP
+    -- (in service 2026-12-07): idle 1.8-3.7 W with start/stop transients up
+    -- to 8.8 W, therapy 17-66 W. The old machine idled at 0-1.2 W and used
+    -- 1.3 W, which the new idle draw never drops below, so the rising-edge
+    -- trigger stopped firing. Recalibrate from plug history if the CPAP
+    -- changes again.
+    cpap_running_threshold_watts: Integer = 12
 }
 
 ------------------------------------------------------------
@@ -173,6 +181,8 @@ rule CloseOwnerSuiteBlindsAroundSunset {
 }
 
 rule TriggerGoodnightFromCPAPSleep {
+    -- CPAPSleepDetected: plug power rises above
+    -- config.cpap_running_threshold_watts and stays there 10 seconds.
     when: CPAPSleepDetected()
     requires: not night.wakeup_alarm_firing
     requires: night.after_dark

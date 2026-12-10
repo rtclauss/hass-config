@@ -116,7 +116,7 @@ template:
         name: Owner suite CPAP running
         # A continuously-varying power sensor's own last_changed resets on
         # every wattage fluctuation, not just threshold crossings, so it
-        # can't be used to check "has this been sustained above/below 1.3W
+        # can't be used to check "has this been sustained above/below the 12 W running threshold
         # for N minutes" after the fact (Codex P2 follow-up on #373: a
         # template comparing the raw sensor's last_changed against now()
         # never reaches the guard duration while the reading keeps
@@ -128,7 +128,7 @@ template:
         # reading as a false "below threshold" via float(0) (Codex P2
         # follow-up on #373).
         availability: "{{ has_value('sensor.owner_suite_cpap_plug_power') }}"
-        state: "{{ states('sensor.owner_suite_cpap_plug_power') | float(0) > 1.3 }}"
+        state: "{{ states('sensor.owner_suite_cpap_plug_power') | float(0) > 12 }}"
         delay_on:
           seconds: 10
         delay_off:
@@ -289,7 +289,7 @@ automation:
         id: bed_entry
       - trigger: numeric_state
         entity_id: sensor.owner_suite_cpap_plug_power
-        above: 1.3
+        above: 12
         for:
           seconds: 10
         id: cpap_start
@@ -483,7 +483,7 @@ automation:
         id: bed_transition
       - trigger: numeric_state
         entity_id: sensor.owner_suite_cpap_plug_power
-        below: 1.3
+        below: 12
         for:
           minutes: 5
         id: cpap_stop
@@ -496,7 +496,7 @@ automation:
         id: bed_exit
       - trigger: numeric_state
         entity_id: sensor.owner_suite_cpap_plug_power
-        above: 1.3
+        above: 12
         for:
           seconds: 10
         id: cpap_resume
@@ -511,7 +511,7 @@ automation:
                 id: bed_transition
               - condition: numeric_state
                 entity_id: sensor.owner_suite_cpap_plug_power
-                above: 1.3
+                above: 12
             sequence:
               - action: counter.increment
                 target:
@@ -522,11 +522,11 @@ automation:
             sequence:
               - alias: >-
                   Only persist a stop when genuinely transitioning from
-                  running to stopped — a power spike above 1.3W lasting
+                  running to stopped — a power spike above 12 W lasting
                   under 10 seconds is too brief to fire cpap_resume or
                   clear sleep_session_cpap_stopped, but it does reset this
                   raw numeric_state trigger's own for: timer. Without this
-                  guard, a second below-1.3-for-5-minutes firing while the
+                  guard, a second below-12W-for-5-minutes firing while the
                   original stop is still latched on would overwrite
                   cpap_off with this later, spurious repeat, extending the
                   reported CPAP duration through the entire interval CPAP
@@ -886,7 +886,7 @@ automation:
           - alias: >-
               A raw numeric sensor's own last_changed resets on every
               in-range fluctuation, not just threshold crossings, so it
-              can't tell us CPAP has been sustained above 1.3W for 10
+              can't tell us CPAP has been sustained above 12 W for 10
               seconds (Codex P2 follow-up on #373). Check the debounced
               owner_suite_cpap_running helper instead — its delay_on
               already enforces that same duration natively, and its state
