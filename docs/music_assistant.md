@@ -38,6 +38,26 @@ Behavior (what plays when) is owned by `specs/alarm_wakeup.allium` and
   member** left in the live bedroom group from a prior grouping (e.g. Tiki Room
   after whole-house/arrival audio) — otherwise a stray plays wake-up audio
   unprimed and unramped at whatever volume it was left at.
+- **An active MA sync group owns its speakers.** While `ma_group_everywhere`
+  or `ma_group_guest` is playing or paused, `media_player.join` onto the
+  bedroom is silently ignored for its members, even though the call succeeds.
+  On 2026-12-10 arrival audio left the everywhere group playing all night; the
+  alarm then played MPR on the bedroom alone while the bathroom kept the lofi
+  stream. `music_assistant_prime_wake_group` therefore turns off any active
+  `ma_group_*` player that holds a wake member, unjoins the wake followers, and
+  then joins. It verifies the bedroom's `group_members`, retries the missing
+  rooms once, and raises the `wake_group_incomplete` notification if a room
+  still did not join. A later preparation that confirms every room joined
+  dismisses that notice, so it never reports a group that has recovered.
+- **Morning audio follows the resident.** With guest mode off, the
+  bathroom-triggered morning routine uses the same four-room wake group as the
+  alarm. Before noon, while the bedroom is playing and the alarm or morning
+  routine is active, `morning_audio_follows_resident` adds the bathroom,
+  office, or den to the bedroom group when that room becomes occupied (office
+  capped at 7%). In guest mode only the bathroom is joined.
+- Goodnight integrity unjoins the office, den, and Tiki Room from the
+  bedroom's group before it pauses unrelated rooms, so whole-house audio
+  cannot shield them overnight.
 
 ## NEVER hardcode a Spotify provider-instance id
 

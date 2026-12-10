@@ -281,9 +281,11 @@ rule PreserveBedroomSleepAudioAndPauseUnrelatedRooms {
     ensures: BedroomSuiteSleepAudioPreserved()
     ensures: UnrelatedHouseAudioPaused()
     @guidance
-        -- The implementation computes pause targets from current Sonos group
-        -- membership so bedroom-suite audio keeps playing while unrelated
-        -- rooms are paused.
+        -- The implementation first detaches the office, den, and tiki room
+        -- from the bedroom's group (whole-house audio such as arrival music
+        -- would otherwise shield them), then computes pause targets from
+        -- current Sonos group membership so bedroom-suite audio keeps playing
+        -- while unrelated rooms are paused.
 }
 
 rule NotifyGoodnightIntegrityExceptions {

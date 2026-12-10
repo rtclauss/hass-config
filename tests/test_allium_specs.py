@@ -82,9 +82,13 @@ def test_alarm_wakeup_spec_uses_checker_supported_context_events() -> None:
         "wakeup_context: WakeupContext",
         "when: OwnerSuiteMorningActivityDetected()",
         "when: BathroomMorningOccupancyDetected()",
-        "if target_room = bathroom:",
+        "when: ResidentEnteredWakeGroupRoom(room)",
     ):
         assert token in text
+
+    # Owner-approved 2026-12-10: the bathroom-triggered routine uses the same
+    # guest-aware wake group instead of a bathroom-only group.
+    assert "WakeupAudioGroupPrepared(bathroom_only)" not in text
 
     assert not re.search(r"\bcontext\.", text)
     assert "context.resident_in_bed becomes" not in text

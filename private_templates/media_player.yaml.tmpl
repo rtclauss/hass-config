@@ -602,6 +602,62 @@ automation:
                     seconds: "{{ (1/(tan(repeat.index/60))) | round(0, 'ceil', 5)}}"
               until: "{{ repeat.index == 25 }}"
 
+  - id: morning_audio_follows_resident
+    alias: morning_audio_follows_resident
+    description: "During the morning wake-up, add the bathroom, office, or den to the playing bedroom-led audio when the resident walks into that room, so every wake-group room stays in sync (office and den only when guest mode is off)."
+    trace:
+      stored_traces: 50
+    mode: queued
+    max: 5
+    trigger:
+      - trigger: state
+        entity_id: binary_sensor.owner_suite_bathroom_room_occupancy
+        to: "on"
+        variables:
+          room_player: media_player.ma_bathroom
+      - trigger: state
+        entity_id: binary_sensor.office_confident_occupancy
+        to: "on"
+        variables:
+          room_player: media_player.ma_office
+      - trigger: state
+        entity_id: binary_sensor.den_confident_occupancy
+        to: "on"
+        variables:
+          room_player: media_player.ma_den
+    condition:
+      - condition: time
+        after: "04:00:00"
+        before: "12:00:00"
+      - alias: "A morning wake-up is under way"
+        or:
+          - condition: state
+            entity_id: input_boolean.wakeup_alarm_firing
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.morning_routine
+            state: "on"
+      - condition: state
+        entity_id: media_player.ma_bedroom
+        state: "playing"
+      - alias: "The first bathroom visit belongs to play_music_in_bathroom_when_up"
+        condition: template
+        value_template: >-
+          {{ room_player != 'media_player.ma_bathroom'
+             or (is_state('input_boolean.morning_routine', 'on')
+                 and (now() - states.input_boolean.morning_routine.last_changed).total_seconds() > 60) }}
+      - alias: "Guest mode keeps morning audio to the owner suite"
+        or:
+          - condition: state
+            entity_id: input_boolean.guest_mode
+            state: "off"
+          - condition: template
+            value_template: "{{ room_player == 'media_player.ma_bathroom' }}"
+    action:
+      - action: script.music_assistant_join_morning_room
+        data:
+          room_player: "{{ room_player }}"
+
   - id: recover_stuck_morning_audio_scripts
     alias: recover_stuck_morning_audio_scripts
     description: "Recover morning audio that is stuck: stop wake-up and group-prep scripts that have run too long and clear the morning-routine flag."
@@ -1349,7 +1405,44 @@ script:
         description: "Exact MA Sonos wake-up members to group and prime"
       starting_volume:
         description: "Initial per-member volume before playback starts"
+    variables:
+      wanted_followers: "{{ group_members | reject('eq', 'media_player.ma_bedroom') | list }}"
+      # Active MA sync-group players (ma_group_everywhere / ma_group_guest)
+      # that hold any wake-up member, found by prefix so no group entity is
+      # hardcoded here.
+      conflicting_sync_groups: >-
+        {% set ns = namespace(groups=[]) %}
+        {% for player in states.media_player
+             if player.entity_id.startswith('media_player.ma_group_')
+             and player.state in ['playing', 'paused', 'buffering', 'on'] %}
+          {% if (player.attributes.group_members or [])
+                | select('in', group_members) | list | count > 0 %}
+            {% set ns.groups = ns.groups + [player.entity_id] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.groups }}
     sequence:
+      # A still-active MA sync group owns its member speakers, so
+      # media_player.join onto the bedroom is silently ignored for them: on
+      # 2026-12-10 arrival audio left ma_group_everywhere playing all night,
+      # the alarm played MPR on the bedroom alone, and the bathroom kept the
+      # old stream. Release those groups and the wake followers first.
+      - if:
+          - condition: template
+            value_template: "{{ conflicting_sync_groups | count > 0 }}"
+        then:
+          - alias: "Release active MA sync groups that hold wake-up members"
+            continue_on_error: true
+            action: media_player.turn_off
+            target:
+              entity_id: "{{ conflicting_sync_groups }}"
+          - alias: "Detach wake-up followers from any leftover grouping"
+            continue_on_error: true
+            action: media_player.unjoin
+            target:
+              entity_id: "{{ wanted_followers }}"
+          - delay:
+              seconds: 2
       # Evict any stray member left in the live bedroom sync group from a
       # prior grouping (e.g. Tiki Room after whole-home / arrival audio) —
       # media_player.join below ADDS the intended followers but never removes
@@ -1383,7 +1476,111 @@ script:
         target:
           entity_id: media_player.ma_bedroom
         data:
-          group_members: "{{ group_members | reject('eq', 'media_player.ma_bedroom') | list }}"
+          group_members: "{{ wanted_followers }}"
+      # join reports success even when MA ignores a member, so verify the
+      # bedroom group really contains every wanted follower.
+      - alias: "Confirm every wake-up follower joined the bedroom group"
+        wait_template: >-
+          {{ wanted_followers
+             | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+             | list | count == 0 }}
+        timeout:
+          seconds: 10
+        continue_on_timeout: true
+      - alias: "Retry once: detach the missing followers and join them again"
+        if:
+          - condition: template
+            value_template: "{{ not wait.completed }}"
+        then:
+          - variables:
+              missing_followers: >-
+                {{ wanted_followers
+                   | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                   | list }}
+          - continue_on_error: true
+            action: media_player.unjoin
+            target:
+              entity_id: "{{ missing_followers }}"
+          - delay:
+              seconds: 2
+          - continue_on_error: true
+            action: media_player.join
+            target:
+              entity_id: media_player.ma_bedroom
+            data:
+              group_members: "{{ missing_followers }}"
+          - wait_template: >-
+              {{ wanted_followers
+                 | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                 | list | count == 0 }}
+            timeout:
+              seconds: 10
+            continue_on_timeout: true
+          - if:
+              - condition: template
+                value_template: "{{ not wait.completed }}"
+            then:
+              - action: persistent_notification.create
+                data:
+                  notification_id: wake_group_incomplete
+                  title: "Morning audio group incomplete"
+                  message: >-
+                    Could not join
+                    {{ wanted_followers
+                       | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                       | list | join(', ') }}
+                    to the bedroom speaker group.
+      # A recovered group clears an earlier morning's notice silently, so only
+      # an outstanding problem stays actionable (notification policy: a
+      # recovery updates the original alert rather than leaving it stale).
+      - alias: "Clear a stale incomplete-group notice once every follower joined"
+        if:
+          - condition: template
+            value_template: >-
+              {{ wanted_followers
+                 | reject('in', state_attr('media_player.ma_bedroom', 'group_members') or [])
+                 | list | count == 0 }}
+        then:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: wake_group_incomplete
+
+  music_assistant_join_morning_room:
+    alias: "Join a room to the playing morning audio"
+    description: "Add one owner wake-group room to the bedroom-led morning audio when the resident walks into it, at that room's wake-up volume."
+    mode: queued
+    trace:
+      stored_traces: 50
+    fields:
+      room_player:
+        description: "MA room player to add (bathroom, office, or den)"
+    variables:
+      # Office stays capped at the alarm spec's 7% office ceiling.
+      room_volume: "{{ 0.07 if room_player == 'media_player.ma_office' else 0.25 }}"
+    sequence:
+      - condition: template
+        value_template: >-
+          {{ room_player not in (state_attr('media_player.ma_bedroom', 'group_members') or []) }}
+      - alias: "Detach the room from whatever it is playing or grouped with"
+        continue_on_error: true
+        action: media_player.unjoin
+        target:
+          entity_id: "{{ room_player }}"
+      - delay:
+          seconds: 1
+      - continue_on_error: true
+        action: media_player.volume_set
+        target:
+          entity_id: "{{ room_player }}"
+        data:
+          volume_level: "{{ room_volume }}"
+      - continue_on_error: true
+        action: media_player.join
+        target:
+          entity_id: media_player.ma_bedroom
+        data:
+          group_members:
+            - "{{ room_player }}"
 
   music_assistant_radio_wake_up:
     alias: "Radio wake-up via Music Assistant"

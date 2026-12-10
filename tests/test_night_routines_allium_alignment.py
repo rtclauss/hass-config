@@ -146,6 +146,14 @@ def test_goodnight_integrity_preserves_bedroom_audio_and_pauses_unrelated_rooms(
     ):
         assert token in block
 
+    # Whole-house audio would otherwise shield the office, den, and tiki room
+    # as bedroom-group members; they are detached before pause targets are
+    # computed (2026-12-10).
+    assert 'entity_id: "{{ non_suite_rooms_grouped_with_bedroom }}"' in block
+    assert block.index("non_suite_rooms_grouped_with_bedroom | count > 0") < block.index(
+        "bedroom_audio_pause_targets: >-"
+    )
+
 
 def test_goodnight_integrity_verifies_guest_sleep_and_away_preset_exceptions() -> None:
     block = _script_block(HOUSE_MODE_PATH, "goodnight_integrity")

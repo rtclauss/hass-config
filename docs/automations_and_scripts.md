@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **258 automations** and **169 scripts** across 53 files.
+Totals: **259 automations** and **170 scripts** across 53 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -565,6 +565,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `den_sonos_control_actions` | den_sonos_control_actions | single | Map the den Sonos remote's buttons to play/pause, next/previous track, and volume on the den Music Assistant player. |
 | `play_music_in_bathroom_via_nfc_tap` | play_music_in_bathroom_via_nfc_tap | single | Join the bathroom speaker to the bedroom Music Assistant player when the bathroom NFC tag is tapped. |
 | `play_music_in_bathroom_when_up` | play_music_in_bathroom_when_up | single | Start the morning routine and wake-up music when the owner-suite bathroom becomes occupied during the real alarm wake window and nobody is in bed, then settle group volumes. |
+| `morning_audio_follows_resident` | morning_audio_follows_resident | queued | During the morning wake-up, add the bathroom, office, or den to the playing bedroom-led audio when the resident walks into that room, so every wake-group room stays in sync (office and den only when guest mode is off). |
 | `recover_stuck_morning_audio_scripts` | recover_stuck_morning_audio_scripts | single | Recover morning audio that is stuck: stop wake-up and group-prep scripts that have run too long and clear the morning-routine flag. |
 | `restart_sonos_unavailable` | restart_sonos_unavailable | parallel | Bedroom-suite Sonos players occasionally drop to "unavailable" — either an integration-level flap (recoverable by reloading the player's config entry) or a hardware fault such as a red status LED, which only a physical power-cycle can clear. After 30 min unavailable, try a cheap config-entry reload first; if the player is still unavailable a minute later, notify so a human can power-cycle it. The previous blanket homeassistant.restart was removed: it disrupts the whole house and, for a hardware fault, cannot recover the speaker (see #839). |
 | `bedtime_music_homekit_trigger` | Bedtime Music — HomeKit trigger | single | Exposes a momentary switch to HomeKit/Siri. Turning on input_boolean.bedtime_music fires script.spotify_bedtime non-blocking, then immediately resets the boolean so HomeKit always sees it as off (stateless trigger pattern). |
@@ -588,6 +589,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `script.music_assistant_add_selected_search_result_to_playlist` | Add selected Music Assistant search result to playlist | single | Append the selected Music Assistant search result to a bedroom playlist preset script and reload scripts. |
 | `script.music_assistant_play_wakeup_source` | Play a wake-up source (raw stream URL or Music Assistant URI) | single | Plays source_uri on target_entity, choosing media_player.play_media for a raw http(s) stream URL (most reliable for a Sonos Icecast stream) and music_assistant.play_media for a Music Assistant URI (spotify:/library:/ tunein--). |
 | `script.music_assistant_prime_wake_group` | Prime exact wake-up MA Sonos group | queued | Build the exact wake-up Sonos group: unjoin stray members, set starting volumes, and join the requested members to the bedroom player. |
+| `script.music_assistant_join_morning_room` | Join a room to the playing morning audio | queued | Add one owner wake-group room to the bedroom-led morning audio when the resident walks into it, at that room's wake-up volume. |
 | `script.music_assistant_radio_wake_up` | Radio wake-up via Music Assistant | single | Play a radio stream as the wake-up source through Music Assistant with an optional initial delay, verified playback with fallback and retry, and a stepped volume ramp per room. |
 | `script.bedroom_playlist_0` | Play LoFi | single | Bedroom preset 0: play a random LoFi playlist. |
 | `script.bedroom_playlist_1` | Play music preset one | single | Bedroom preset 1: play music preset one. |
