@@ -102,7 +102,7 @@ def test_session_timestamps_persist_as_epochs_not_input_datetime() -> None:
 def test_cpap_running_helper_is_debounced_and_guards_unavailable_readings() -> None:
     # Codex P2 follow-up on #373: the raw power sensor's own last_changed
     # resets on every in-range fluctuation, not just threshold crossings,
-    # so it can't answer "has this been sustained above/below 1.3W for N
+    # so it can't answer "has this been sustained above/below 12 W for N
     # minutes" retrospectively -- and float(0) coercion would treat a
     # genuinely unavailable/unknown reading as a false "below threshold".
     # A debounced template helper (delay_on/delay_off, same pattern as
@@ -117,7 +117,7 @@ def test_cpap_running_helper_is_debounced_and_guards_unavailable_readings() -> N
     assert "default_entity_id: binary_sensor.owner_suite_cpap_running" in template_section
     assert "has_value('sensor.owner_suite_cpap_plug_power')" in template_section
     assert (
-        "state: \"{{ states('sensor.owner_suite_cpap_plug_power') | float(0) > 1.3 }}\""
+        "state: \"{{ states('sensor.owner_suite_cpap_plug_power') | float(0) > 12 }}\""
         in template_section
     )
     assert "delay_on" in template_section
@@ -345,7 +345,7 @@ def test_cpap_session_records_timestamps_and_counts_only_guarded_bed_transitions
     assert "id: bed_entry" in prepare
     assert "id: cpap_start" in prepare
     assert "entity_id: sensor.owner_suite_cpap_plug_power" in prepare
-    assert "above: 1.3" in prepare
+    assert "above: 12" in prepare
     assert "seconds: 10" in prepare
     assert "entity_id: input_number.sleep_session_cpap_on_ts" in prepare
 
@@ -361,19 +361,19 @@ def test_cpap_session_records_timestamps_and_counts_only_guarded_bed_transitions
     assert "entity_id: counter.sleep_restlessness_events" in active
 
     assert "id: cpap_stop" in active
-    assert "below: 1.3" in active
+    assert "below: 12" in active
     # cpap_stop's own for:, bed_exit's for:, and the ordering guard added
     # in the cpap_stop branch (test_cpap_stop_waits_for_beds_own_debounce_
     # before_finalizing) that mirrors bed_exit's debounce.
     assert active.count("minutes: 5") == 3
     assert "entity_id: input_number.sleep_session_cpap_off_ts" in active
     assert "id: bed_exit" in active
-    # Only the cpap_stop trigger's own threshold remains a raw below: 1.3
+    # Only the cpap_stop trigger's own threshold remains a raw below: 12
     # — the bed_exit branch's finalize gate checks the debounced
     # binary_sensor.owner_suite_cpap_running helper instead, so a reading
     # sitting exactly at the boundary can't be classified differently by
     # the two gates (Codex P2 follow-up on #373).
-    assert active.count("below: 1.3") == 1
+    assert active.count("below: 12") == 1
     assert "entity_id: binary_sensor.owner_suite_cpap_running" in active
 
 
@@ -537,11 +537,11 @@ def test_cpap_stop_requires_fresh_bed_out_before_finalizing() -> None:
 
 
 def test_cpap_stop_ignores_repeat_firings_while_already_latched_stopped() -> None:
-    # Codex P2 follow-up on #373: a power spike above 1.3W lasting under 10
+    # Codex P2 follow-up on #373: a power spike above 12 W lasting under 10
     # seconds is too brief to fire cpap_resume or clear
     # sleep_session_cpap_stopped, but it does reset the cpap_stop trigger's
     # own raw numeric_state for: timer. Without a guard, a second
-    # below-1.3-for-5-minutes firing while the original stop is still
+    # below-12W-for-5-minutes firing while the original stop is still
     # latched on would overwrite cpap_off with this later, spurious repeat,
     # extending the reported CPAP duration through the entire interval CPAP
     # was actually already stopped. The write must only happen while
@@ -1089,7 +1089,7 @@ def test_active_session_rearms_cpap_stopped_latch_in_real_time_on_resume() -> No
     assert "id: cpap_resume" in active
     trigger_index = active.index("id: cpap_resume")
     trigger_def = active[max(0, trigger_index - 120) : trigger_index]
-    assert "above: 1.3" in trigger_def
+    assert "above: 12" in trigger_def
     assert "seconds: 10" in trigger_def
 
     resume_branch = active.split("id: cpap_resume", maxsplit=2)[2]
@@ -1101,22 +1101,22 @@ def test_active_session_rearms_cpap_stopped_latch_in_real_time_on_resume() -> No
 
 def test_finalize_gates_use_a_single_consistent_cpap_threshold_source() -> None:
     # Codex P2 follow-up on #373: numeric_state "above" and "below" are
-    # both strict, so a power reading sitting exactly at 1.3W is
+    # both strict, so a power reading sitting exactly at 12 W is
     # classified as neither -- but the debounced helper is a plain
     # boolean and must commit to one side. If some finalize gates checked
-    # the raw sensor with below: 1.3 while others (or the branch that
+    # the raw sensor with below: 12 while others (or the branch that
     # latches sleep_session_cpap_stopped) checked the helper, a reading
-    # pinned at exactly 1.3W could make the reconciliation branch believe
+    # pinned at exactly 12 W could make the reconciliation branch believe
     # CPAP had stopped while a finalize gate never agreed, latching
     # sleep_session_active forever. Every finalize-relevant gate must
     # check the same helper, not a raw numeric threshold.
     text = PACKAGE_PATH.read_text(encoding="utf-8")
 
-    # The only remaining raw below: 1.3 is the cpap_stop trigger itself
+    # The only remaining raw below: 12 is the cpap_stop trigger itself
     # (which sets the helper's own debounced state, not a competing
     # classification of it).
-    assert text.count("below: 1.3") == 1
-    assert "condition: numeric_state\n            entity_id: sensor.owner_suite_cpap_plug_power\n            below: 1.3" not in text
+    assert text.count("below: 12") == 1
+    assert "condition: numeric_state\n            entity_id: sensor.owner_suite_cpap_plug_power\n            below: 12" not in text
 
 
 def test_reconcile_final_gate_requires_bed_debounce_and_current_bed_out() -> None:
@@ -1151,7 +1151,7 @@ def test_reconcile_final_gate_requires_cpap_currently_below_threshold() -> None:
     block = _automation_block("sleep_quality_reconcile_cpap_stop_after_restart")
     final_gate = block.rsplit("if:", maxsplit=1)[1]
 
-    # Checks the debounced helper rather than a raw below: 1.3 numeric
+    # Checks the debounced helper rather than a raw below: 12 numeric
     # condition, so a reading sitting exactly at the threshold can't be
     # classified differently here than by the cpap_stop reconcile branch
     # that sets sleep_session_cpap_stopped in the first place (Codex P2
