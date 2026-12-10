@@ -1,0 +1,156 @@
+# Frigate trial config — public template. Contains placeholders only.
+#
+# Copy to the Frigate app's config directory ON THE HOME ASSISTANT HOST
+# (for the Full Access variant: /addon_configs/ccab4aaf_frigate-fa/config.yml;
+# the standard variant uses /addon_configs/ccab4aaf_frigate/config.yml), then
+# replace every REPLACE_* value there. Never commit the filled-in copy.
+# See docs/frigate_trial.md for the install, swap, and verification steps.
+#
+# Option names follow https://docs.frigate.video/configuration/advanced/reference
+# (Frigate 0.18). Anything marked "UNVERIFIED" was not confirmed against the docs.
+
+mqtt:
+  enabled: true
+  host: REPLACE_MQTT_BROKER_HOST # must be the broker Home Assistant's MQTT integration uses
+  port: 1883
+  user: REPLACE_MQTT_USER
+  password: REPLACE_MQTT_PASSWORD
+  topic_prefix: frigate
+  client_id: frigate
+
+# One Coral USB. Only one program can drive it at a time in practice, so the
+# Scrypted app must be stopped first (script.camera_stack_switch does this).
+detectors:
+  coral:
+    type: edgetpu
+    device: usb
+# No `model:` block: the container ships /edgetpu_model.tflite (MobileDet) and
+# the Edge TPU detector uses it by default.
+
+# Built-in recognition of known people; names come from the Face Library in the
+# Frigate UI and arrive as the tracked object's sub_label. Needs `person`
+# tracked on the camera. The small model runs on CPU (large needs a GPU/NPU).
+face_recognition:
+  enabled: true
+  model_size: small
+
+# Species/type refinement for animals the base model sees as cat/dog/bear.
+# Frigate's default labels contain no raccoon, so this is a custom model you
+# train in the UI (Classification page) with classes such as raccoon, opossum,
+# and a class per household pet; unassigned crops fall into `none`.
+# UNVERIFIED: how well this separates species from your camera angle.
+classification:
+  custom:
+    wildlife:
+      threshold: 0.8
+      object_config:
+        objects: [cat, dog, bear]
+        classification_type: sub_label
+
+# Streams are restreamed through go2rtc so each camera opens one connection.
+# Take the real URLs from each camera's Streams settings in Scrypted.
+# `*_sub` is the low-resolution stream used for detection.
+go2rtc:
+  streams:
+    front_door:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_FRONT_DOOR_HOST/REPLACE_MAIN_PATH
+    front_door_sub:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_FRONT_DOOR_HOST/REPLACE_SUB_PATH
+    dining_room:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_DINING_ROOM_HOST/REPLACE_MAIN_PATH
+    dining_room_sub:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_DINING_ROOM_HOST/REPLACE_SUB_PATH
+    tiki_room:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_TIKI_ROOM_HOST/REPLACE_MAIN_PATH
+    tiki_room_sub:
+      - rtsp://REPLACE_CAMERA_USER:REPLACE_CAMERA_PASSWORD@REPLACE_TIKI_ROOM_HOST/REPLACE_SUB_PATH
+
+# Recording is OFF for the trial. The HAOS data disk was ~86% full when this was
+# written (215 GB of 251 GB), and three cameras recording for days could fill it
+# and take Home Assistant down. Detection, face recognition, and alerts do not
+# need it. Free space first, then enable with short retention, for example:
+#   record:
+#     enabled: true
+#     motion: {days: 1}
+#     alerts: {retain: {days: 7, mode: motion}}
+#     detections: {retain: {days: 3, mode: motion}}
+record:
+  enabled: false
+
+snapshots:
+  enabled: true
+  retain:
+    default: 7
+
+cameras:
+  # Doorbell camera. The only camera whose person events should notify; faces are
+  # recognized here because it sees people head-on.
+  front_door:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_door
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/front_door_sub
+          roles: [detect]
+    detect:
+      width: 1280 # set to the sub stream's real resolution
+      height: 720
+      fps: 5
+    objects:
+      track: [person, car]
+
+  # Legacy Home Assistant id is "living_room"; the room is the Dining Room.
+  # Indoor camera: detections feed the pet alert only, never person alerts.
+  dining_room:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/dining_room
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/dining_room_sub
+          roles: [detect]
+    detect:
+      width: 1280 # set to the sub stream's real resolution
+      height: 720
+      fps: 5
+    objects:
+      track: [person, cat, dog]
+
+  tiki_room:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/tiki_room
+          roles: [record]
+        - path: rtsp://127.0.0.1:8554/tiki_room_sub
+          roles: [detect]
+    detect:
+      width: 1280 # set to the sub stream's real resolution
+      height: 720
+      fps: 5
+    objects:
+      track: [person, cat, dog]
+
+  # --- Under-deck camera: not in Scrypted today; add it when it exists. ---
+  # The Home Assistant raccoon alert watches the camera named `under_deck`.
+  # Draw the zone in the Frigate UI (Settings > Masks / Zones) and use its name
+  # in required_zones. Add matching `under_deck` / `under_deck_sub` go2rtc streams.
+  #
+  # under_deck:
+  #   ffmpeg:
+  #     inputs:
+  #       - path: rtsp://127.0.0.1:8554/under_deck
+  #         roles: [record]
+  #       - path: rtsp://127.0.0.1:8554/under_deck_sub
+  #         roles: [detect]
+  #   detect:
+  #     width: 1280
+  #     height: 720
+  #     fps: 5
+  #   objects:
+  #     track: [cat, dog, bear]
+  #   zones:
+  #     under_deck_area:
+  #       coordinates: REPLACE_ZONE_COORDINATES
+  #   review:
+  #     alerts:
+  #       labels: [cat, dog, bear]
+  #       required_zones: [under_deck_area]

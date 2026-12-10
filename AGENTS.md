@@ -77,6 +77,12 @@
 - The AppDaemon app is the only thing that may turn the coffee maker ON; YAML automations may only switch it off. Arming may persist across restarts only under the safe-recovery rules in `docs/coffee_station.md` (owner decision 2026-11-28); a restored arming must never start a brew by itself.
 - Do not energize the real appliance from tests or automation runs. Test with `uv run --with pytest pytest tests/test_appdaemon_coffee_station.py tests/test_coffee_package.py`.
 
+## Frigate Trial / Scrypted Swap
+- Use `docs/frigate_trial.md` as the source of truth before changing `packages/frigate.yaml`, `deploy/frigate/config.example.yml`, `script.camera_stack_switch`, or any Frigate-side camera alert.
+- Scrypted stays the default stack. Only one of Scrypted and Frigate runs at a time because they share one Coral USB; swap with `script.camera_stack_switch`, never by starting both.
+- The Frigate config template holds placeholders only. Camera hosts, credentials, and MQTT credentials live in the filled copy on the Home Assistant host and are never committed. Names for the person-alert skip list live in `input_text.frigate_suppress_alert_names`, not in the repo.
+- Keep the Frigate pet alert aligned with `living_room_camera_animal_detected_notify` in `packages/camera.yaml` (the Dining Room camera's legacy id is `living_room`).
+
 ## Local Runtime Targets
 - Keep machine-local runtime verification targets in `AGENTS.local.md`.
 - Do not commit `AGENTS.local.md` unless explicitly asked.
