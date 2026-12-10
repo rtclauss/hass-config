@@ -365,9 +365,12 @@ automation:
     trace:
       stored_traces: 10
     trigger:
+      # The bed-presence pads read crossed since 2026-12-09: the sleeper on
+      # the east (right) side registers on the "left" channel. West triggers
+      # therefore use the "right" channel and east triggers the "left" one.
       - trigger: state
         # entity_id: binary_sensor.bayesian_bed_occupancy
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
         from: "off"
         to: "on"
         for:
@@ -376,7 +379,7 @@ automation:
       - trigger: state
         # Turn on the west bedside lamp after leaving bed for a bit.
         # Keep this delay/window easy to tune if the sensor still feels jumpy.
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
         from: "on"
         to: "off"
         for:
@@ -384,7 +387,7 @@ automation:
         id: "west_bed_left_bed"
       - trigger: state
         # entity_id: binary_sensor.bayesian_bed_occupancy
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
         from: "off"
         to: "on"
         for:
@@ -392,7 +395,7 @@ automation:
         id: "east_bed_on"
       - trigger: state
         # entity_id: binary_sensor.bayesian_bed_occupancy
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
         from: "on"
         to: "off"
         for:
@@ -401,7 +404,7 @@ automation:
       - trigger: state
         # Turn the west bedside lamp back off after settling into bed.
         # Adjust this delay alongside west_bed_left_bed if nighttime behavior needs refinement.
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
         from: "off"
         to: "on"
         for:
@@ -409,21 +412,21 @@ automation:
         id: "west_bed_back_in_bed"
       - trigger: state
         # entity_id: binary_sensor.bayesian_bed_occupancy
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
         from: "on"
         to: "off"
         for:
           seconds: 30
         id: "east_bed_off"
       - trigger: state
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
         from: "on"
         to: "off"
         for:
           seconds: 10
         id: "east_bed_left_bed"
       - trigger: state
-        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_right
+        entity_id: binary_sensor.bed_presence_2d0670_bed_occupied_left
         from: "off"
         to: "on"
         for:
