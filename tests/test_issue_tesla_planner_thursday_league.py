@@ -1,22 +1,27 @@
 """The Thursday curling league calendar is a Tesla planner trip source.
 
 League games are published without a location, and an event with no location
-is never a trip. Every league game is at the Owatonna Curling Club, so a
-league event with no location defaults to the club, whose first comma part
-matches zone.occ by name.
+is never a trip. Every league game is at one club, so a league event with no
+location defaults to that club's private location, whose first comma part
+names the club's zone.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 import jinja2
 
 
-CAR_PATH = Path(__file__).resolve().parents[1] / "packages" / "car.yaml"
+ROOT = Path(__file__).resolve().parents[1]
+CAR_PATH = ROOT / "packages" / "car.yaml"
+TEMPLATE_PATH = ROOT / "private_templates" / "car.yaml.tmpl"
 LEAGUE_CALENDAR = "calendar.curling_thursday_league"
-DEFAULT_LOCATION = "Owatonna Curling Club, Owatonna, Minnesota"
+DEFAULT_LOCATION = json.loads(
+    (ROOT / "examples" / "private_values.example.json").read_text(encoding="utf-8")
+)["tesla_league_default_location"]
 
 
 def _text() -> str:
@@ -57,14 +62,13 @@ def test_league_calendar_events_are_fetched_and_parsed() -> None:
     assert "league_events_list:" in block
 
 
-def test_league_default_location_names_the_occ_zone() -> None:
-    block = _trip_sensor_block()
-    assert f'league_default_location: "{DEFAULT_LOCATION}"' in block
-    # The zone matcher compares whole comma parts, lowercased with
-    # punctuation dropped, against zone friendly names.
-    first_part = DEFAULT_LOCATION.split(",")[0]
-    normalized = re.sub(r"[^a-z0-9]+", " ", first_part.lower()).strip()
-    assert normalized == "owatonna curling club"
+def test_league_default_location_is_a_private_value() -> None:
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    assert (
+        "league_default_location: @@PRIVATE:tesla_league_default_location|json@@"
+        in template
+    )
+    assert f"league_default_location: {json.dumps(DEFAULT_LOCATION)}" in _trip_sensor_block()
 
 
 def _location_for(event: dict) -> str:
@@ -80,7 +84,7 @@ def _location_for(event: dict) -> str:
     )
 
 
-def test_league_event_without_location_uses_owatonna_curling_club() -> None:
+def test_league_event_without_location_uses_the_league_club() -> None:
     assert _location_for({"summary": "Thu League G5"}) == DEFAULT_LOCATION
     assert _location_for({"summary": "Thu League G5", "location": ""}) == DEFAULT_LOCATION
     assert _location_for({"summary": "Thu League G5", "location": "   "}) == DEFAULT_LOCATION

@@ -1624,9 +1624,10 @@ template:
           league_event_window: null
           # The Thursday league calendar's games carry no location, and an
           # event with no location is never a trip. Every league game is at
-          # the Owatonna Curling Club, so a missing location defaults to the
-          # club; its first comma part matches zone.occ by name.
-          league_default_location: "Owatonna Curling Club, Owatonna, Minnesota"
+          # one club, so a missing location defaults to that club. The value
+          # is private; its first comma part names the club's zone, so it
+          # routes to that zone without geocoding.
+          league_default_location: @@PRIVATE:tesla_league_default_location|json@@
       - action: calendar.get_events
         continue_on_error: true
         target:
