@@ -209,6 +209,7 @@ def test_rain_warnings_name_the_open_windows(automation_id, trigger, open_window
     message = " ".join(env.from_string(push["data"]["message"]).render(
         trigger=trigger,
         state_attr=lambda entity_id, attribute: open_windows,
+        is_state=lambda entity_id, state: (entity_id, state) == ("binary_sensor.any_window_open", "on"),
     ).split())
     if open_windows:
         assert f"these windows {'before you go: ' if 'departure' in automation_id else 'are open: '}{open_windows}" in message

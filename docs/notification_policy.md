@@ -29,6 +29,13 @@ device can require a new action even when the total count stays the same.
   switch, whose dialog would put an off toggle one tap away during a flood.
 - Open-window rain warnings name the open windows when the
   `binary_sensor.any_window_open` `open_windows` attribute lists them.
+- A window contact that cannot report reads as closed in `any_window_open`
+  (issue #1242). `binary_sensor.window_contacts_unreported` lists those
+  windows in one local notice (`window-contacts-unreported`, no push) that
+  clears when every window reports again. The departure rain warning also fires
+  for them, because leaving with rain coming is when an unseen open window
+  matters. The home rain and pressure-drop warnings still need a known open
+  window to push, and name the unreported windows when they do.
 - The laundry reminder opens the machine its message is about (the washer
   when both loads wait).
 - Litter-Robot bag and litter reminders (`litter_robot`) push once per task.

@@ -457,6 +457,55 @@ automation:
           data:
             tag: window-climate-resume
 
+  # Local notice only (docs/notification_policy.md): the offline-battery
+  # monitor already pushes for newly offline devices, and the departure rain
+  # warning pushes when it matters. This keeps one Home Assistant notice that
+  # lists the windows the house cannot see, and clears it when all report.
+  - id: window_contacts_unreported_notice
+    alias: window_contacts_unreported_notice
+    description: "Keep one Home Assistant notice listing window contacts that cannot report, so binary_sensor.any_window_open is not silently blind; clear it when every window reports again. No phone push."
+    mode: queued
+    max: 5
+    trace:
+      stored_traces: 10
+    trigger:
+      - trigger: state
+        entity_id: binary_sensor.window_contacts_unreported
+        attribute: unreported_windows
+      - trigger: state
+        entity_id: binary_sensor.window_contacts_unreported
+        to:
+          - "on"
+          - "off"
+      - trigger: homeassistant
+        event: start
+    variables:
+      unreported_windows: "{{ state_attr('binary_sensor.window_contacts_unreported', 'unreported_windows') | default('', true) }}"
+      unreported_count: "{{ state_attr('binary_sensor.window_contacts_unreported', 'unreported_count') | int(0) }}"
+      window_count: "{{ state_attr('binary_sensor.window_contacts_unreported', 'window_count') | int(0) }}"
+    action:
+      - choose:
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.window_contacts_unreported
+                state: "on"
+            sequence:
+              - action: persistent_notification.create
+                data:
+                  notification_id: window-contacts-unreported
+                  title: "{{ unreported_count }} of {{ window_count }} window sensors can't report"
+                  message: >-
+                    Open-window checks and rain warnings can't see these windows: {{ unreported_windows }}.
+                    Replace the batteries, or re-pair any that have left Zigbee2MQTT.
+          - conditions:
+              - condition: state
+                entity_id: binary_sensor.window_contacts_unreported
+                state: "off"
+            sequence:
+              - action: persistent_notification.dismiss
+                data:
+                  notification_id: window-contacts-unreported
+
   - id: window_climate_open_prompt
     alias: window_climate_open_prompt
     description: "Prompt the resident to pause the thermostat after a window has been open for 5 minutes (with a 2-hour follow-up) while home and the thermostat is running."
@@ -1250,6 +1299,55 @@ template:
         unique_id: fresh_air_open
         state: "{{ is_state('binary_sensor.any_window_open', 'on') }}"
         name: fresh_air_open
+      # any_window_open only counts contacts that are reporting, so a dead or
+      # unpaired contact reads as "closed". This companion sensor makes that
+      # blind spot visible (issue #1242). The roster is every Zigbee2MQTT
+      # window availability sensor plus every live PARASOLL window/opening
+      # contact, so a contact whose entity HA has deleted (left the network)
+      # still counts through its availability sensor.
+      - device_class: problem
+        default_entity_id: binary_sensor.window_contacts_unreported
+        unique_id: window_contacts_unreported
+        name: window_contacts_unreported
+        icon: mdi:window-shutter-alert
+        variables:
+          window_report_status: >-
+            {% from 'display_name.jinja' import contextual_name %}
+            {% set excluded = states('input_text.any_window_open_exclude_entities').replace('\n', ',').split(',') | map('trim') | reject('equalto', '') | list %}
+            {% set ns = namespace(roster=[], rows=[]) %}
+            {% for availability in states.binary_sensor | selectattr('entity_id', 'search', '^binary_sensor\\.z2m_.+_window_availability$') %}
+              {% set ns.roster = ns.roster + [availability.entity_id | replace('binary_sensor.z2m_', 'binary_sensor.', 1) | regex_replace('_availability$', '_contact')] %}
+            {% endfor %}
+            {% for sensor in states.binary_sensor %}
+              {% set did = device_id(sensor.entity_id) %}
+              {% set model = (device_attr(did, 'model') | default('', true) | lower) if did else '' %}
+              {% if sensor.entity_id not in ['binary_sensor.any_window_open', 'binary_sensor.fresh_air_open']
+                    and (sensor.attributes.device_class | default('', true) | lower) in ['opening', 'window']
+                    and 'parasoll' in model %}
+                {% set ns.roster = ns.roster + [sensor.entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {% for contact in ns.roster | unique | sort %}
+              {% if contact not in excluded %}
+                {% set slug = contact | replace('binary_sensor.', '', 1) | regex_replace('_contact$', '') %}
+                {% set availability = 'binary_sensor.z2m_' ~ slug ~ '_availability' %}
+                {% set name = contextual_name(contact) %}
+                {% if name == contact %}
+                  {% set name = slug | replace('_', ' ') | title %}
+                {% endif %}
+                {% set ns.rows = ns.rows + [{
+                     'entity_id': contact,
+                     'name': name,
+                     'reporting': is_state(availability, 'on') and states(contact) in ['on', 'off']
+                   }] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.rows }}
+        state: "{{ window_report_status | rejectattr('reporting') | list | count > 0 }}"
+        attributes:
+          unreported_windows: "{{ window_report_status | rejectattr('reporting') | map(attribute='name') | join(', ') }}"
+          unreported_count: "{{ window_report_status | rejectattr('reporting') | list | count }}"
+          window_count: "{{ window_report_status | count }}"
   - sensor:
       - name: HVAC Activity
         unique_id: hvac_activity
