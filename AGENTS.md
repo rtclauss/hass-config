@@ -61,6 +61,10 @@
   HomeKit, and Siri; set group volume on individual member entities, never the
   group entity.
 
+## Water Meter Reader
+- The Pi-side reader lives in its own repo (`rtclauss/water-meter`); this repo holds only `packages/water_meter.yaml` and its test.
+- Use `docs/water_meter.md` for the MQTT contract before changing the package; do not add reader code here.
+
 ## RTL-SDR / Gas Meter Watchdog
 - Use `docs/rtlsdr_watchdog.md` as the source of truth before changing `appdaemon/apps/rtlsdr_watchdog.py`, its `apps.yaml` args, the rtlamr2mqtt add-on, or `rest_command.proxmox_shutdown`.
 - It ships with `dry_run: true`; only flip it to `false` in `apps.yaml` after watching real dry-run notifications for a while, per the doc's rollout section.
