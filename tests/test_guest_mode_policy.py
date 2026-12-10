@@ -131,7 +131,7 @@ def test_guest_mode_suppresses_hallway_turn_on_but_not_vacancy_off(
         assert any(n.get("action") == "script.hallway_lights_turn_on" for n in _walk(branches[index]["sequence"]))
     for index in off_branches:
         assert not _guest_gate(branches[index]["conditions"]), index
-        assert any(n.get("action") == "light.turn_off" for n in _walk(branches[index]["sequence"]))
+        assert any(n.get("action") == "script.hallway_lights_turn_off" for n in _walk(branches[index]["sequence"]))
 
 
 # --- catnip grow light guest window ---------------------------------------

@@ -1546,6 +1546,7 @@ template:
         entity_id:
           - calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@
           - calendar.curling
+          - calendar.curling_thursday_league
           - binary_sensor.work_trip_today
           - input_number.tesla_local_trip_threshold_mi
     action:
@@ -1620,6 +1621,13 @@ template:
             {{ configured if configured > 0 else 60 }}
           personal_event_window: null
           curling_event_window: null
+          league_event_window: null
+          # The Thursday league calendar's games carry no location, and an
+          # event with no location is never a trip. Every league game is at
+          # one club, so a missing location defaults to that club. The value
+          # is private; its first comma part names the club's zone, so it
+          # routes to that zone without geocoding.
+          league_default_location: @@PRIVATE:tesla_league_default_location|json@@
       - action: calendar.get_events
         continue_on_error: true
         target:
@@ -1636,6 +1644,14 @@ template:
           start_date_time: "{{ lookahead_start }}"
           end_date_time: "{{ lookahead_end }}"
         response_variable: curling_event_window
+      - action: calendar.get_events
+        continue_on_error: true
+        target:
+          entity_id: calendar.curling_thursday_league
+        data:
+          start_date_time: "{{ lookahead_start }}"
+          end_date_time: "{{ lookahead_end }}"
+        response_variable: league_event_window
       - variables:
           personal_events: >-
             {% if personal_event_window is mapping and personal_event_window.events is defined %}
@@ -1653,9 +1669,18 @@ template:
             {% else %}
               {{ [] | to_json }}
             {% endif %}
+          league_events: >-
+            {% if league_event_window is mapping and league_event_window.events is defined %}
+              {{ league_event_window.events | to_json }}
+            {% elif league_event_window is mapping and league_event_window['calendar.curling_thursday_league'] is defined and league_event_window['calendar.curling_thursday_league'].events is defined %}
+              {{ league_event_window['calendar.curling_thursday_league'].events | to_json }}
+            {% else %}
+              {{ [] | to_json }}
+            {% endif %}
       - variables:
           personal_events_list: "{{ (personal_events | default('[]', true) | string | trim | from_json) }}"
           curling_events_list: "{{ (curling_events | default('[]', true) | string | trim | from_json) }}"
+          league_events_list: "{{ (league_events | default('[]', true) | string | trim | from_json) }}"
       - variables:
           candidates_json: >-
             {% from 'flight.jinja' import skip_charging_event %}
@@ -1683,6 +1708,17 @@ template:
               {% set start_dt = (start_raw | as_datetime | as_local) if start_raw not in [none, ''] else none %}
               {% if start_dt is not none and start_dt > now_local and start_dt < horizon and not all_day and not should_skip_charging_event(summary, description, location) %}
                 {% set ns.items = ns.items + [{'source': 'Curling', 'message': summary, 'start': start_dt.isoformat(), 'location': location}] %}
+              {% endif %}
+            {% endfor %}
+            {% for event in league_events_list %}
+              {% set summary = event.summary | default('', true) | string %}
+              {% set description = event.description | default('', true) | string %}
+              {% set location = event.location | default('', true) | string | trim | default(league_default_location, true) %}
+              {% set start_raw = event.start.dateTime | default(event.start.date, true) | default(event.start, true) %}
+              {% set all_day = ('T' not in (start_raw | string)) %}
+              {% set start_dt = (start_raw | as_datetime | as_local) if start_raw not in [none, ''] else none %}
+              {% if start_dt is not none and start_dt > now_local and start_dt < horizon and not all_day and not should_skip_charging_event(summary, description, location) %}
+                {% set ns.items = ns.items + [{'source': 'Curling League', 'message': summary, 'start': start_dt.isoformat(), 'location': location}] %}
               {% endif %}
             {% endfor %}
             {% set work_start_raw = state_attr('binary_sensor.work_trip_today', 'start_time') %}

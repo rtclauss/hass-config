@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **255 automations** and **166 scripts** across 52 files.
+Totals: **258 automations** and **169 scripts** across 53 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -40,6 +40,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 - [`packages/fans.yaml`](#packagesfansyaml)
 - [`packages/fermentor.yaml`](#packagesfermentoryaml)
 - [`private_templates/flight_status.yaml.tmpl`](#private_templatesflight_statusyamltmpl)
+- [`packages/frigate.yaml`](#packagesfrigateyaml)
 - [`private_templates/guest.yaml.tmpl`](#private_templatesguestyamltmpl)
 - [`packages/holidays.yaml`](#packagesholidaysyaml)
 - [`packages/house_mode.yaml`](#packageshouse_modeyaml)
@@ -82,7 +83,9 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | Script | Alias | Mode | Description |
 | --- | --- | --- | --- |
 | `script.hallway_lights_turn_on` | Hallway and stairway lights on | parallel | Turn on both circulation groups through their own Adaptive Lighting profiles. The stairway switch's receiving endpoint does not forward automation commands through its paddle binding, so address the bulb group explicitly. |
+| `script.hallway_lights_turn_off` | Hallway and stairway lights off | parallel | Fade out only the circulation lights that are actually on. The hallway bulbs answer an off-with-transition (moveToLevelWithOnOff level 0) while already off by turning ON and staying at the Adaptive Lighting level, so a vacancy timer firing on an already-dark hallway lit it up while someone was in bed (2026-12-09). Lights that are already off get no command. |
 | `script.leave_home_transition` | Leave home transition | restart | Apply the stable leave-home scene, then turn off optional media and seasonal targets only when Home Assistant has a usable state for them. |
+| `script.halloween_indoor_loop` | Halloween indoor light loop | restart | Cycles kitchen and basement full-color lights through the outdoor Halloween palette (red, orange, purple, eerie green) every 60s while binary_sensor.halloween is on. |
 
 
 ## `private_templates/adaptive_lighting.yaml.tmpl`
@@ -340,6 +343,23 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | --- | --- | --- | --- |
 | `fr24_track_upcoming_travel_flight` | FR24: Track upcoming travel flight | single | Keep the Flightradar24 tracked-flight list in sync with the next upcoming travel flight, adding the new flight and removing the previous one. |
 | `fr24_auto_track_departure_airport` | FR24: Auto-track departure airport | single | Point Flightradar24 airport tracking at the next travel flight's departure airport at startup and when the next flight changes. |
+
+
+## `packages/frigate.yaml`
+
+### Automations
+
+| ID | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `frigate_front_door_person_alert_unless_known` | Frigate — Front door person alert unless a known face is seen | parallel | Fires when Frigate confirms a new person on the front door camera (`frigate/events` type `new`, which Frigate publishes even with recording off; review messages are not, so they are not used). If input_text.frigate_suppress_alert_names lists any names, waits a short window for that same tracked person to be recognized as one of them, either as the event's sub label or as a face result on `frigate/tracked_object_update`, and sends nothing if so. An unrecognized visitor's alert is delayed by that window. This only controls Home Assistant notifications; HomeKit/Apple Home alerts are unaffected. |
+| `frigate_under_deck_raccoon_alert` | Frigate — Raccoon detected under deck | single | Frigate's default labels have no raccoon, so this relies on the custom `wildlife` classification model (docs/frigate_trial.md) assigning the sub label `raccoon` to a cat/dog/bear object on the camera named `under_deck`. Does nothing until that camera and model exist. The cooldown keeps a lingering animal from spamming notifications. |
+| `frigate_dining_room_animal_detected_notify` | Frigate — Dining Room camera pet detection | single | Frigate counterpart of living_room_camera_animal_detected_notify in packages/camera.yaml (the Dining Room camera's legacy Home Assistant id is still "living_room"). Notifies when Frigate confirms a cat or dog on the dining_room camera, with a cooldown so a lingering pet does not spam. |
+
+### Scripts
+
+| Script | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `script.camera_stack_switch` | Camera stack — switch Scrypted / Frigate | single | Stops the other stack and waits until the Supervisor running sensor confirms it is off, then waits for the Coral to be released and starts the requested one. Fails closed: if a stop cannot be confirmed, the script ends with an error before anything is started, so both stacks never hold the Coral. `none` stops both. While Scrypted is stopped its cameras, HomeKit exposure, and event entities are unavailable; while Frigate is stopped there are no Frigate detections. |
 
 
 ## `private_templates/guest.yaml.tmpl`
@@ -896,7 +916,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `script.vacuum_den_guarded_start` | Start Den Vacuum (Guarded) | queued | Central boundary for den starts and error retries. Guest mode, a trip guest visit, or an open/unknown den door all fail closed. |
 | `script.x40_ultra_prepare_deterministic_cleaning` | X40 Ultra Prepare Deterministic Cleaning | queued | Turn CleanGenius off so the cleaning-mode select becomes controllable. CleanGenius and manual cleaning-mode/customized-cleaning control are mutually exclusive on this device: while CleanGenius is active the cleaning-mode select and customized-cleaning switch are `unavailable`. Callers restore CleanGenius with x40_ultra_restore_cleangenius. |
 | `script.x40_ultra_restore_cleangenius` | X40 Ultra Restore CleanGenius | queued | Restore CleanGenius to Deep cleaning after a deterministic policy run so manual/app-initiated cleans keep the user's default behavior. The select can briefly recover as off and become unavailable again while the dock finishes post-clean work, so wait for stable availability, retry the request, and fail visibly if the postcondition never becomes true. |
-| `script.x40_ultra_wait_until_docked` | X40 Ultra Wait Until Docked | queued | Block until an already-running X40 truly finishes. Completion is judged on the vacuum entity only: mid-task mop washes read as `cleaning`, low-battery recharges read as `paused`, and rewash returns read as `returning`, so the entity reaches `docked`/`idle` only when the whole run (including any rewash/recharge) is done. Call this ONLY after confirming the run actually started, otherwise the entity is already docked and this waits the full timeout for a transition that never comes. |
+| `script.x40_ultra_wait_until_docked` | X40 Ultra Wait Until Docked | queued | Block until an already-running X40 truly finishes. Completion is judged on the vacuum entity only: mid-task mop washes read as `cleaning`, low-battery recharges read as `paused`, and rewash returns read as `returning`, so the entity reaches `docked`/`idle` only when the whole run (including any rewash/recharge) is done. Exception: a mid-run auto-empty (auto-empty mode high_frequency, seen from 2026-11-23) docks the robot as `docked` for ~15 s while task_status stays `cleaning`, then it resumes sweeping. So a dock only ends the wait once it settles: task_status leaves `cleaning` (it flips to `completed` within seconds of a real finish) or the dock holds for 3 min (an arrival/dock-all return). If the robot leaves the dock instead, keep waiting for the next dock. The 6 h budget covers the whole run, not each leg. Call this ONLY after confirming the run actually started, otherwise the entity is already docked and this waits the full timeout for a transition that never comes. |
 | `script.x40_ultra_main_level_vacuum_only` | X40 Ultra Main Level Vacuum Only | queued | Sweep-only pass across the main level. Disables CleanGenius, forces the cleaning mode to sweeping, cleans the mapped main floor, then always restores CleanGenius. Publishes a run-scoped completion latch (input_boolean.x40_ultra_vacuum_pass_completed): reset off at the start and set on only when THIS pass reaches a real `completed` finish, so the mop orchestrator can tell a genuine finish from a no-op/failed/arrival-docked run without trusting the ambient (possibly stale) task_status. |
 | `script.x40_ultra_main_level_mop_after_vacuum` | X40 Ultra Main Level Mop After Vacuum | queued | Clean the main level as two distinct full passes: a complete sweep-only vacuum of the whole floor, then — only if that vacuum actually finished — a dedicated mop-only pass. Running the passes separately (instead of the interleaved "mopping_after_sweeping" mode) means all dry debris is picked up before any water is applied. Both child scripts are mode: queued and awaited, so the mop never starts until the vacuum pass has docked. The mop is gated on the vacuum reaching a real `completed` task status: an arrival mid-run (vacuum_return_home -> return_to_base) or a rejected/no-op start docks the robot WITHOUT `completed`, so the mop is skipped and the mop debt is left pending to retry next run — this preserves both the arrival-to-dock protection and the vacuum-before-water ordering. x40_ultra_main_level_mop_only owns the persistent mop-schedule bookkeeping. The Live Activity notification (packages/cleaning.yaml) reads this script's OWN entity state (script.x40_ultra_main_level_mop_after_vacuum, 'on' for the full duration of both stages) to know a mop is queued behind the current vacuum pass, rather than a separately-tracked latch — so it is inherently correct across any kind of interruption (HA restart, script.reload, a manual stop) with no dedicated cleanup step of its own. Because the generic Live Activity completion branch therefore suppresses EVERY dock while this script is "on" (it cannot tell an interim dock from the final one without re-introducing the same staleness problem), THIS script is responsible for explicitly posting the outcome message on all three of its endings below (vacuum skipped, mop skipped/incomplete, or genuine success) the instant each is known — the interim dock in between gets no message of its own, which is correct: nothing is actually finished yet. The 2-minute wait-then-clear that used to follow each message here now lives in packages/cleaning.yaml instead, keyed off this script's own on->off transition: a delay INSIDE this script is exactly as reload-cancellable as the phase flag this script replaced, so script.reload firing mid-delay (packages/media_player.yaml calls it) would strand the notification forever with no clear ever firing. A delay living in the automation is immune to script.reload entirely. Also sets input_boolean.x40_ultra_orchestrated_run_active for the narrower case a script.reload doesn't cover: a full HA restart, which leaves no on->off transition for the Live Activity to observe at all. See that input_boolean's own declaration for how it's reconciled. |
 | `script.x40_ultra_main_level_mop_only` | X40 Ultra Main Level Mop Only | queued | Mop-only pass across the main level (cleaning mode "mopping"), intended to run after a full vacuum pass has already picked up dry debris. Disables CleanGenius for deterministic control and always restores it. The persistent mop schedule is cleared only when the mop mode actually applied, the robot really started, and the run reached a real `completed` finish — so a rejected mode change, a no-op start, or an arrival-triggered return-to-base all keep the pending flag set to retry next run. |

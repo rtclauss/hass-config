@@ -1775,6 +1775,88 @@
       ],
       "classification": "notification routing payload",
       "reason": "Owner request 2026-11-29 (PR #1278, https://github.com/rtclauss/hass-config/pull/1278): every phone notification sets url/clickAction to a relevant Home Assistant page or entity, and selected alerts gain URI status buttons or the shared safe-direction NOTIFY_* buttons handled in packages/notification_actions.yaml. Notification payload fields only; no trigger, condition, timing, device action, or @@PRIVATE marker semantics change. Only these exact changed lines are allowed. The oil reminder keeps its Replaced action and latch; it and its acknowledgement now open input_datetime.diffuser_oil_last_replaced. house_transition gains an optional notify_url field and goodnight_integrity's exception push gains a destination and Lock/Close buttons; diffuser sleep/wake participation is unchanged."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/xiaomi_robot_vacuum.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*rewash/recharge) is done. Call this ONLY after confirming the run actually",
+        "+*rewash/recharge) is done. Exception: a mid-run auto-empty (auto-empty mode",
+        "+*high_frequency, seen from 2026-11-23) docks the robot as `docked` for",
+        "+*~15 s while task_status stays `cleaning`, then it resumes sweeping. So a",
+        "+*dock only ends the wait once it settles: task_status leaves `cleaning`",
+        "+*(it flips to `completed` within seconds of a real finish) or the dock",
+        "+*holds for 3 min (an arrival/dock-all return). If the robot leaves the",
+        "+*dock instead, keep waiting for the next dock. The 6 h budget covers the",
+        "+*whole run, not each leg. Call this ONLY after confirming the run actually",
+        "-*- wait_for_trigger:",
+        "-*- trigger: state",
+        "-*entity_id: vacuum.x40_ultra",
+        "-*to: \"docked\"",
+        "-*to: \"idle\"",
+        "-*to: \"error\"",
+        "-*timeout:",
+        "-*hours: 6",
+        "-*continue_on_timeout: true",
+        "+*- variables:",
+        "+*deadline_ts: \"{{ as_timestamp(now()) + 6 * 3600 }}\"",
+        "+*- repeat:",
+        "+*sequence:",
+        "+*- wait_template: \"{{ states('vacuum.x40_ultra') in ['docked', 'idle', 'error'] }}\"",
+        "+*timeout: \"{{ [deadline_ts | float(0) - as_timestamp(now()), 1] | max | int }}\"",
+        "+*continue_on_timeout: true",
+        "+*# Settle: a real finish (or an arrival/dock-all return) stays at rest;",
+        "+*# a mid-run auto-empty leaves the dock again with task_status still",
+        "+*# `cleaning`. Passes at once when task_status already left `cleaning`.",
+        "+*- if:",
+        "+*- condition: state",
+        "+*entity_id: vacuum.x40_ultra",
+        "+*state:",
+        "+*- \"docked\"",
+        "+*- \"idle\"",
+        "+*then:",
+        "+*- wait_template: >-",
+        "+*{{ states('vacuum.x40_ultra') not in ['docked', 'idle']",
+        "+*or states('sensor.x40_ultra_task_status') != 'cleaning' }}",
+        "+*timeout:",
+        "+*minutes: 3",
+        "+*until:",
+        "+*- condition: template",
+        "+*value_template: >-",
+        "+*{{ states('vacuum.x40_ultra') in ['docked', 'idle', 'error']",
+        "+*or as_timestamp(now()) >= deadline_ts | float(0) }}"
+      ],
+      "classification": "non-privacy vacuum dock-wait fix",
+      "reason": "Issue #1280 (https://github.com/rtclauss/hass-config/issues/1280), PR #1281 (https://github.com/rtclauss/hass-config/pull/1281): x40_ultra_wait_until_docked keeps waiting through mid-run auto-empty docks (a dock must settle: task_status leaves cleaning or the robot stays docked 3 min). No @@PRIVATE markers, private values, manifest entries, or rendered-output handling change; the template still renders through scripts/render_private_config.py with synthetic values in tests (tests/test_x40_wait_until_docked_settle.py). specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/weather.yaml.tmpl"
+      ],
+      "classification": "non-privacy REST startup fallback",
+      "reason": "Issue #1282 (https://github.com/rtclauss/hass-config/issues/1282), PR #1283 (https://github.com/rtclauss/hass-config/pull/1283): the vehicle precipitation REST resource_template now always renders a URL, falling back to a coordinate-less public Open-Meteo URL so the REST platform no longer aborts setup when the tracker and zone.home have no coordinates yet. It reuses the existing vehicle_entity_slug and appdaemon_location_source_02 markers only; no new @@PRIVATE keys, literal private values, placeholder coordinates, manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/z2m_lifecycle.allium",
+      "implementation_paths": [
+        "inventory.md"
+      ],
+      "classification": "inventory data refresh",
+      "reason": "Issue #1293 (https://github.com/rtclauss/hass-config/issues/1293), PR #1294 (https://github.com/rtclauss/hass-config/pull/1294): inventory.md counts and model rows are refreshed from the live Zigbee2MQTT database, and devices that are configured but not paired are listed. The decommission reconciliation rule text and the lifecycle behavior are unchanged, and no device was decommissioned. specs/z2m_lifecycle.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "examples/private_values.example.json"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*\"tesla_league_default_location\": \"Example *"
+      ],
+      "classification": "new synthetic private value",
+      "reason": "Issue #1297 (https://github.com/rtclauss/hass-config/issues/1297), PR #1298 (https://github.com/rtclauss/hass-config/pull/1298): adds the tesla_league_default_location key with a synthetic Example value, used by the new @@PRIVATE:tesla_league_default_location|json@@ marker in private_templates/car.yaml.tmpl. The real value lives only in the ignored private values file. No manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
     }
   ]
 }

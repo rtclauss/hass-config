@@ -108,13 +108,13 @@ def test_charge_planner_uses_shared_flight_macro_when_building_candidates() -> N
     text = CAR_PATH.read_text(encoding="utf-8")
 
     # The macro is imported once, while building the combined candidate list,
-    # and applied to each of the three candidate sources (personal loop,
-    # curling loop, work check).
+    # and applied to each of the four candidate sources (personal loop,
+    # curling loop, Thursday league loop, work check).
     assert text.count("{% from 'flight.jinja' import skip_charging_event %}") == 1
     assert text.count(
         "{% set should_skip_charging_event = skip_charging_event | as_function %}"
     ) == 1
-    assert text.count("should_skip_charging_event(summary, description, location)") == 2
+    assert text.count("should_skip_charging_event(summary, description, location)") == 3
     assert text.count(
         "should_skip_charging_event(work_message, work_description, work_location)"
     ) == 1
@@ -159,9 +159,9 @@ def test_candidate_events_exclude_all_day_entries() -> None:
     assert candidates_block is not None
     block = candidates_block.group(1)
 
-    assert block.count("not all_day and not should_skip_charging_event(") == 2
+    assert block.count("not all_day and not should_skip_charging_event(") == 3
     assert "not work_all_day and not should_skip_charging_event(" in block
-    assert block.count("{% set all_day = ('T' not in (start_raw | string)) %}") == 2
+    assert block.count("{% set all_day = ('T' not in (start_raw | string)) %}") == 3
 
 
 def test_trip_sensor_no_longer_reads_each_calendars_single_pinned_attribute() -> None:
@@ -445,20 +445,21 @@ def test_calendar_lookup_failure_does_not_abort_the_whole_recompute() -> None:
     assert trip_sensor_block is not None
     block = trip_sensor_block.group(1)
 
-    assert block.count("action: calendar.get_events") == 2
+    assert block.count("action: calendar.get_events") == 3
     # Each calendar.get_events call must tolerate its own failure...
     get_events_calls = re.findall(
         r"- action: calendar\.get_events\n(.*?)response_variable: \w+",
         block,
         re.DOTALL,
     )
-    assert len(get_events_calls) == 2
+    assert len(get_events_calls) == 3
     for call in get_events_calls:
         assert "continue_on_error: true" in call
     # ...and each response variable is reset to a safe default beforehand, so
     # a failed call leaves a falsy value instead of an undefined one.
     assert "personal_event_window: null" in block
     assert "curling_event_window: null" in block
+    assert "league_event_window: null" in block
 
 
 def test_local_trip_threshold_change_recomputes_immediately() -> None:

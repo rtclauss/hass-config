@@ -30,6 +30,48 @@ hallway_lights_turn_on:
           - light.hall_stairway_bulbs
         transition: "{{ transition | default(1) }}"
 
+hallway_lights_turn_off:
+  alias: Hallway and stairway lights off
+  description: >-
+    Fade out only the circulation lights that are actually on. The hallway
+    bulbs answer an off-with-transition (moveToLevelWithOnOff level 0) while
+    already off by turning ON and staying at the Adaptive Lighting level, so a
+    vacancy timer firing on an already-dark hallway lit it up while someone
+    was in bed (2026-12-09). Lights that are already off get no command.
+  mode: parallel
+  max: 20
+  fields:
+    lights:
+      description: Light or light-group entities to turn off when on.
+      required: true
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    transition:
+      description: Transition duration in seconds.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 300
+          step: 0.5
+          unit_of_measurement: seconds
+  sequence:
+    - variables:
+        lights_on: >-
+          {{ ([lights] if lights is string else lights)
+             | select('is_state', 'on') | list }}
+    - if:
+        - condition: template
+          value_template: "{{ lights_on | count > 0 }}"
+      then:
+        - action: light.turn_off
+          target:
+            entity_id: "{{ lights_on }}"
+          data:
+            transition: "{{ transition | default(5) }}"
+
 leave_home_transition:
   alias: Leave home transition
   description: >-
@@ -56,3 +98,53 @@ leave_home_transition:
               entity_id: "{{ repeat.item.entity_id }}"
     - continue_on_error: true
       action: script.turn_off_christmas_lights
+
+halloween_indoor_loop:
+  alias: Halloween indoor light loop
+  icon: mdi:ghost
+  mode: restart
+  description: >-
+    Cycles kitchen and basement full-color lights through the outdoor Halloween
+    palette (red, orange, purple, eerie green) every 60s while
+    binary_sensor.halloween is on.
+  sequence:
+    - repeat:
+        while:
+          - condition: state
+            entity_id: binary_sensor.halloween
+            state: "on"
+        sequence:
+          - repeat:
+              for_each:
+                - light.kitchen_overhead_1
+                - light.kitchen_overhead_2
+                - light.kitchen_overhead_3
+                - light.kitchen_overhead_4
+                - light.kitchen_overhead_5
+                - light.kitchen_overhead_6
+                - light.kitchen_overhead_7
+                - light.kitchen_sink_overhead
+                - light.basement_great_room_west_1
+                - light.basement_great_room_west_2
+                - light.basement_great_room_west_3
+                - light.basement_great_room_middle_1
+                - light.basement_great_room_middle_2
+                - light.basement_great_room_east_1
+                - light.basement_great_east_room_2
+                - light.basement_landing_1
+                - light.basement_landing_2
+                - light.basement_north_hallway_1
+                - light.basement_north_hallway_2
+                - light.basement_tv_bias
+              sequence:
+                - action: light.turn_on
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ repeat.item }}"
+                  data:
+                    rgb_color: >-
+                      {% set palette = [[255,0,0],[255,120,0],[180,0,255],[0,255,100],[60,0,120],[120,0,0]] %}{{ palette[(repeat.index + now().minute) % palette | length] }}
+                    brightness: "{{ [90,140,70,110][(repeat.index + now().minute) % 4] }}"
+                    transition: 20
+          - delay:
+              seconds: 60

@@ -24,9 +24,9 @@ The planner sets the Tesla charge limit and scheduled departure behavior based o
 - `input_number.tesla_usable_range_mi` (reporting only; never changes the charge target)
 - `input_text.tesla_destination_coords_override`
 
-`binary_sensor.upcoming_trip_charging` is a **trigger-based** template sensor. On a schedule (HA start, every 15 minutes, and whenever `calendar.<private_owner_calendar>`, `calendar.curling`, or `binary_sensor.work_trip_today` changes) it:
+`binary_sensor.upcoming_trip_charging` is a **trigger-based** template sensor. On a schedule (HA start, every 15 minutes, and whenever `calendar.<private_owner_calendar>`, `calendar.curling`, `calendar.curling_thursday_league`, or `binary_sensor.work_trip_today` changes) it:
 
-1. Fetches every event in the next 24 hours from `calendar.<private_owner_calendar>` and `calendar.curling` via the `calendar.get_events` action (not each calendar entity's own single pinned "current event" attribute — see below), plus `binary_sensor.work_trip_today`'s own event.
+1. Fetches every event in the next 24 hours from `calendar.<private_owner_calendar>`, `calendar.curling`, and `calendar.curling_thursday_league` via the `calendar.get_events` action (not each calendar entity's own single pinned "current event" attribute — see below), plus `binary_sensor.work_trip_today`'s own event. Thursday league games are published without a location, so a league event with no location defaults to the league club's location from the private value `tesla_league_default_location`. Its first comma part names the club's zone, so it routes to that zone without geocoding. A league event that does carry a location keeps it.
 2. Drops any event that is all-day, in the past, outside the 24-hour horizon, or a flight/`nocharge` event (via the shared `skip_charging_event` macro, unchanged).
 3. Resolves each remaining candidate's `location` to a `lat,lon` pair (see [Coordinates, not addresses](#coordinates-not-addresses) below), then calls `waze_travel_time.get_travel_times` once per candidate, scoring it with a real drive distance/duration from home.
 4. Excludes any candidate closer than `input_number.tesla_local_trip_threshold_mi` (adjustable on the dashboard; recommended 10 mi) — a nearby errand is never treated as a "trip" worth preconditioning for.
