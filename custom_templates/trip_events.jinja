@@ -8,11 +8,13 @@
 
   compact_events_json keeps only the fields the trip sensors read (summary,
   description, location, start, end), caps the event count, and trims long
-  descriptions. A trimmed description keeps every keyword the trip and flight
-  rules look for that appeared anywhere in the full text (see trip_text_markers),
-  so trimming never changes which events count as a vacation, a lodging stay, a
+  descriptions, summaries, and locations. When any of those is trimmed, the
+  description gets a suffix naming every keyword the trip and flight rules look
+  for that appeared anywhere in the full summary, description, or location (see
+  trip_text_markers), because the rules match on all three joined. Trimming
+  therefore never changes which events count as a vacation, a lodging stay, a
   friend's itinerary, or a flight. Descriptions at or under the limit pass
-  through unchanged.
+  through unchanged when all three fit.
 
   Worst case: 120 events x (500 description + ~200 markers + 200 summary +
   300 location + timestamps and JSON keys) stays near 150 KB, well under the cap.
@@ -23,23 +25,25 @@
   'friend', 'synced by flighty', 'created from an email you received in gmail',
   'booking code:', 'flight time ', 'nocharge'
 ] -%}
-{%- macro compact_events_json(events, max_events=120, description_chars=500) -%}
+{%- macro compact_events_json(events, max_events=120, description_chars=500, summary_chars=200, location_chars=300) -%}
   {%- set source = events if (events is iterable and events is not string and events is not mapping) else [] -%}
   {%- set ns = namespace(rows=[]) -%}
   {%- for event in source -%}
     {%- if event is mapping and ns.rows | length < max_events -%}
+      {%- set summary = event.summary | default('', true) | string -%}
       {%- set description = event.description | default('', true) | string -%}
-      {%- if description | length > description_chars -%}
-        {%- set full_text = (' ' ~ description) | lower -%}
+      {%- set location = event.location | default('', true) | string -%}
+      {%- if summary | length > summary_chars or description | length > description_chars or location | length > location_chars -%}
+        {%- set full_text = (' ' ~ ([summary, description, location] | join(' '))) | lower -%}
         {%- set found = trip_text_markers | select('in', full_text) | list -%}
         {%- set description = description[:description_chars] ~ ((' … ' ~ (found | join(' ; '))) if found else ' …') -%}
       {%- endif -%}
       {%- set start = event.start.dateTime | default(event.start.date, true) | default(event.start, true) -%}
       {%- set end = event.end.dateTime | default(event.end.date, true) | default(event.end, true) -%}
       {%- set ns.rows = ns.rows + [{
-        'summary': (event.summary | default('', true) | string)[:200],
+        'summary': summary[:summary_chars],
         'description': description,
-        'location': (event.location | default('', true) | string)[:300],
+        'location': location[:location_chars],
         'start': start | string,
         'end': end | string
       }] -%}

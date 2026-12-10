@@ -148,3 +148,23 @@ def test_short_events_pass_through_unchanged() -> None:
 @pytest.mark.parametrize("events", [None, "nope", {"events": []}, []])
 def test_unexpected_responses_compact_to_an_empty_list(events) -> None:
     assert json.loads(_compact(events)) == []
+
+
+def test_markers_in_long_summaries_and_locations_survive_the_trim() -> None:
+    events = [
+        {
+            "summary": "MSP → SEA • DL 1234 " + "x" * 250 + " (friend's itinerary)",
+            "description": "short",
+            "location": "Lake " + "y" * 400 + " #vacation",
+            "start": "2027-02-01T08:00:00-06:00",
+            "end": "2027-02-01T12:00:00-06:00",
+        }
+    ]
+    [row] = json.loads(_compact(events))
+    text = " ".join([row["summary"], row["description"], row["location"]]).lower()
+
+    assert len(row["summary"]) == 200
+    assert len(row["location"]) == 300
+    assert row["summary"].startswith("MSP → SEA • DL 1234")
+    for keyword in ("friend", "#vacation", "vacation"):
+        assert keyword in text, keyword
