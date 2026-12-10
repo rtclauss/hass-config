@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-import ast
+import json
 
 import jinja2
 import pytest
@@ -72,7 +72,7 @@ class _States:
         return self._rows.get(entity_id)
 
 
-def _render_status(rows: list[_State], *, models: dict[str, str], names: dict[str, str], excluded: str = "") -> list[dict]:
+def _env(rows: list[_State], *, models: dict[str, str], names: dict[str, str], excluded: str = "") -> jinja2.Environment:
     rows = rows + [_State("input_text.any_window_open_exclude_entities", excluded)]
     states = _States(rows)
     env = jinja2.Environment(
@@ -81,6 +81,8 @@ def _render_status(rows: list[_State], *, models: dict[str, str], names: dict[st
         extensions=["jinja2.ext.do"],
     )
     env.filters["regex_replace"] = lambda value, find, replace: __import__("re").sub(find, replace, value)
+    env.filters["to_json"] = json.dumps
+    env.filters["from_json"] = json.loads
     env.tests["search"] = lambda value, pattern: __import__("re").search(pattern, value) is not None
     env.globals.update(
         states=states,
@@ -92,9 +94,22 @@ def _render_status(rows: list[_State], *, models: dict[str, str], names: dict[st
         device_name=lambda entity_id: "",
         area_name=lambda entity_id: "",
     )
+    return env
+
+
+def _render_status(rows: list[_State], *, models: dict[str, str], names: dict[str, str], excluded: str = "") -> list[dict]:
+    env = _env(rows, models=models, names=names, excluded=excluded)
+    template = "{% from 'window_reporting.jinja' import window_report_rows_json %}{{ window_report_rows_json() }}"
+    return json.loads(env.from_string(template).render())
+
+
+def _render_entity(rows: list[_State], *, models: dict[str, str], names: dict[str, str]) -> dict[str, str]:
+    env = _env(rows, models=models, names=names)
     entity = _template_entity("window_contacts_unreported")
-    rendered = env.from_string(entity["variables"]["window_report_status"]).render().strip()
-    return ast.literal_eval(rendered)
+    rendered = {"state": env.from_string(entity["state"]).render().strip()}
+    for key, template in entity["attributes"].items():
+        rendered[key] = env.from_string(template).render().strip()
+    return rendered
 
 
 def _availability(slug: str, state: str, name: str) -> _State:
@@ -156,8 +171,33 @@ def test_sensor_state_and_attributes_come_from_unreported_rows() -> None:
     entity = _template_entity("window_contacts_unreported")
 
     assert entity["device_class"] == "problem"
-    assert "rejectattr('reporting')" in entity["state"]
     assert set(entity["attributes"]) == {"unreported_windows", "unreported_count", "window_count"}
+    # State-based template entities resolve variables only at load, so the
+    # roster must be computed in each reactive template, not in variables.
+    assert "variables" not in entity
+    for template in [entity["state"], *entity["attributes"].values()]:
+        assert "window_report_rows_json()" in template
+
+
+def test_sensor_follows_a_window_failing_and_recovering() -> None:
+    models = {"binary_sensor.office_window_contact": PARASOLL}
+    names = {"binary_sensor.office_window_contact": "Office Window"}
+    healthy = [_availability("office_window", "on", "Office/Window"), _contact("office_window", "off")]
+    failed = [_availability("office_window", "off", "Office/Window"), _contact("office_window", "unavailable")]
+
+    assert _render_entity(healthy, models=models, names=names) == {
+        "state": "False",
+        "unreported_windows": "",
+        "unreported_count": "0",
+        "window_count": "1",
+    }
+    assert _render_entity(failed, models=models, names=names) == {
+        "state": "True",
+        "unreported_windows": "Office Window",
+        "unreported_count": "1",
+        "window_count": "1",
+    }
+    assert _render_entity(healthy, models=models, names=names)["state"] == "False"
 
 
 def test_departure_rain_warning_fires_for_unreported_windows() -> None:

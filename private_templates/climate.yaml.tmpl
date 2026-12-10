@@ -1310,44 +1310,19 @@ template:
         unique_id: window_contacts_unreported
         name: window_contacts_unreported
         icon: mdi:window-shutter-alert
-        variables:
-          window_report_status: >-
-            {% from 'display_name.jinja' import contextual_name %}
-            {% set excluded = states('input_text.any_window_open_exclude_entities').replace('\n', ',').split(',') | map('trim') | reject('equalto', '') | list %}
-            {% set ns = namespace(roster=[], rows=[]) %}
-            {% for availability in states.binary_sensor | selectattr('entity_id', 'search', '^binary_sensor\\.z2m_.+_window_availability$') %}
-              {% set ns.roster = ns.roster + [availability.entity_id | replace('binary_sensor.z2m_', 'binary_sensor.', 1) | regex_replace('_availability$', '_contact')] %}
-            {% endfor %}
-            {% for sensor in states.binary_sensor %}
-              {% set did = device_id(sensor.entity_id) %}
-              {% set model = (device_attr(did, 'model') | default('', true) | lower) if did else '' %}
-              {% if sensor.entity_id not in ['binary_sensor.any_window_open', 'binary_sensor.fresh_air_open']
-                    and (sensor.attributes.device_class | default('', true) | lower) in ['opening', 'window']
-                    and 'parasoll' in model %}
-                {% set ns.roster = ns.roster + [sensor.entity_id] %}
-              {% endif %}
-            {% endfor %}
-            {% for contact in ns.roster | unique | sort %}
-              {% if contact not in excluded %}
-                {% set slug = contact | replace('binary_sensor.', '', 1) | regex_replace('_contact$', '') %}
-                {% set availability = 'binary_sensor.z2m_' ~ slug ~ '_availability' %}
-                {% set name = contextual_name(contact) %}
-                {% if name == contact %}
-                  {% set name = slug | replace('_', ' ') | title %}
-                {% endif %}
-                {% set ns.rows = ns.rows + [{
-                     'entity_id': contact,
-                     'name': name,
-                     'reporting': is_state(availability, 'on') and states(contact) in ['on', 'off']
-                   }] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.rows }}
-        state: "{{ window_report_status | rejectattr('reporting') | list | count > 0 }}"
+        state: >-
+          {% from 'window_reporting.jinja' import window_report_rows_json %}{% set rows = window_report_rows_json() | from_json %}
+          {{ rows | rejectattr('reporting') | list | count > 0 }}
         attributes:
-          unreported_windows: "{{ window_report_status | rejectattr('reporting') | map(attribute='name') | join(', ') }}"
-          unreported_count: "{{ window_report_status | rejectattr('reporting') | list | count }}"
-          window_count: "{{ window_report_status | count }}"
+          unreported_windows: >-
+            {% from 'window_reporting.jinja' import window_report_rows_json %}{% set rows = window_report_rows_json() | from_json %}
+            {{ rows | rejectattr('reporting') | map(attribute='name') | join(', ') }}
+          unreported_count: >-
+            {% from 'window_reporting.jinja' import window_report_rows_json %}{% set rows = window_report_rows_json() | from_json %}
+            {{ rows | rejectattr('reporting') | list | count }}
+          window_count: >-
+            {% from 'window_reporting.jinja' import window_report_rows_json %}{% set rows = window_report_rows_json() | from_json %}
+            {{ rows | count }}
   - sensor:
       - name: HVAC Activity
         unique_id: hvac_activity
