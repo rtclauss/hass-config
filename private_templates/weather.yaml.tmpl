@@ -52,11 +52,6 @@ homeassistant:
       friendly_name: "Check for open windows"
       icon: mdi:window-open-variant
 
-    automation.notify_tornado_warning_alert:
-      <<: *customize
-      friendly_name: Tornado Warning
-      icon: mdi:alert
-
     automation.notify_weather_alert:
       <<: *customize
       friendly_name: Weather Alerts
@@ -137,6 +132,7 @@ homeassistant:
 automation:
   - id: alert_car_windows_open_pressure_dropping
     alias: alert_car_windows_open_pressure_dropping
+    description: "Warn the owner and close the parked car's windows when heavy rain is forecast in the next two hours outside winter, at most once an hour."
     mode: single
     trace:
       stored_traces: 10
@@ -176,12 +172,16 @@ automation:
                     Rain is expected near the parked Tesla within the next two hours. Home
                     Assistant is closing the open windows using the vehicle's current location
                     forecast.
+                  data:
+                    url: "/?more-info-entity-id=cover.@@PRIVATE:vehicle_entity_slug@@_windows"
+                    clickAction: "/?more-info-entity-id=cover.@@PRIVATE:vehicle_entity_slug@@_windows"
       - action: cover.close_cover
         target:
           entity_id: cover.@@PRIVATE:vehicle_entity_slug@@_windows
 
   - id: alert_house_windows_open_pressure_dropping
     alias: alert_house_windows_open_pressure_dropping
+    description: "Warn the owner when house windows are open and barometric pressure is falling quickly, at most once every four hours."
     trace:
       stored_traces: 10
     trigger:
@@ -299,28 +299,77 @@ automation:
             ttl: 0
             priority: high
 
-  - id: notify_tornado_warning_alert
-    alias: notify_tornado_warning_alert
+  # Single NWS push path for everyone (notify.all). Tornado warnings get the
+  # critical shelter alert and house lights; every other alert gets a normal
+  # push. The persistent UI notification below is the in-app record.
+  #
+  # New-alert detection: trigger on every sensor.nws_alerts change (state OR
+  # Alerts attribute) and push only alerts whose ID has not been pushed yet.
+  # A numeric_state "above 0" trigger only fires on the 0 -> N edge, so a
+  # warning that arrives while another alert is active was silently dropped
+  # (2026-10-28: a Tornado Warning arrived as the 3rd active alert and never
+  # pushed). Pushed IDs are kept (12-char UUID prefixes) in
+  # input_text.nws_alerts_notified_ids, which restores across restarts.
+  - id: notify_weather_alert
+    alias: notify_weather_alert
+    description: "Push each new NWS alert to everyone via notify.all: tornado warnings as critical shelter alerts (with lights on if the resident is home), other alerts as a normal push. Alerts already pushed are not repeated."
+    mode: queued
+    max: 10
     trace:
       stored_traces: 10
+    # No to/from/not_to: any of those filters disables attribute-only
+    # triggers, and an expired alert replaced by a new one in the same update
+    # changes only the Alerts attribute, not the count (Codex P1 on #1264).
     trigger:
-      - trigger: numeric_state
+      - trigger: state
         entity_id: sensor.nws_alerts
-        above: 0
     condition:
-      - condition: template
-        value_template: >-
-          {# sensor.nws_alerts only exposes the Alerts list; no top-level TYPE/Description. #}
-          {% set alerts = state_attr('sensor.nws_alerts', 'Alerts') | default([], true) %}
-          {{ alerts | selectattr('NWSCode', 'defined') | selectattr('NWSCode', 'eq', 'TOR') | list | count > 0
-             or alerts | selectattr('Event', 'defined') | selectattr('Event', 'eq', 'Tornado Warning') | list | count > 0 }}
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: sensor.nws_alerts
+            state:
+              - unavailable
+              - unknown
     action:
-      - choose:
-          - conditions:
+      - variables:
+          # sensor.nws_alerts only exposes the Alerts list; no top-level TYPE/Description.
+          nws_alerts: "{{ state_attr('sensor.nws_alerts', 'Alerts') | default([], true) }}"
+          notified_ids: "{{ states('input_text.nws_alerts_notified_ids').split(' ') }}"
+          new_alerts: >-
+            {% set ns = namespace(items=[]) %}
+            {% for alert in (nws_alerts if nws_alerts is sequence else []) %}
+              {% set alert_id = (alert.ID | default('', true) | string)[:12] %}
+              {% if alert_id != '' and alert_id not in notified_ids %}
+                {% set ns.items = ns.items + [alert] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.items }}
+          # Live NWS code for a Tornado Warning is TOW (TOR kept for safety);
+          # a Tornado Watch (TOA) is a normal push.
+          tornado_alerts: >-
+            {% set ns = namespace(items=[]) %}
+            {% for alert in new_alerts %}
+              {% if alert.NWSCode | default('', true) in ['TOR', 'TOW']
+                    or alert.Event | default('', true) == 'Tornado Warning' %}
+                {% set ns.items = ns.items + [alert] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.items }}
+          other_alerts: "{{ new_alerts | reject('in', tornado_alerts) | list }}"
+      - alias: "Stop unless an alert has not been pushed yet"
+        condition: template
+        value_template: "{{ new_alerts | count > 0 }}"
+      - alias: "Tornado warning: critical shelter alert"
+        if:
+          - condition: template
+            value_template: "{{ tornado_alerts | count > 0 }}"
+        then:
+          - if:
               - condition: state
                 entity_id: binary_sensor.bayesian_@@PRIVATE:presence_person_slug@@_home
                 state: "on"
-            sequence:
+            then:
               - action: light.turn_on
                 data:
                   entity_id:
@@ -331,70 +380,62 @@ automation:
               - action: light.turn_on
                 data:
                   entity_id: all
-      - action: @@PRIVATE:mobile_notify_service_02@@
-        data:
-          title: "Tornado Warning"
-          message: "Go to the basement now."
-          data:
-            tag: tornado-warning
-            persistent: true
-            ttl: 0
-            priority: high
-            channel: alarm_stream
-            push:
-              sound:
-                name: default
-                critical: 1
-                volume: 1.0
-      - action: @@PRIVATE:mobile_notify_service_01@@
-        data:
-          title: "Tornado Warning"
-          message: "Go to the basement now."
-          data:
-            tag: tornado-warning
-            persistent: true
-            ttl: 0
-            priority: high
-            channel: alarm_stream
-            push:
-              sound:
-                name: default
-                critical: 1
-                volume: 1.0
-
-  - id: notify_weather_alert
-    alias: notify_weather_alert
-    trace:
-      stored_traces: 10
-    trigger:
-      - trigger: numeric_state
-        entity_id: sensor.nws_alerts
-        above: 0
-    action:
-      - variables:
-          nws_alerts: "{{ state_attr('sensor.nws_alerts', 'Alerts') | default([], true) }}"
-          primary_alert: "{{ nws_alerts[0] if nws_alerts is sequence and nws_alerts | count > 0 else dict() }}"
-          alert_type: >-
-            {{ primary_alert.Event | default('', true) }}
-          alert_message: >-
-            {% set description = primary_alert.Description | default('', true) %}
-            {% if description | trim != '' %}
-              {{ description }}
-            {% else %}
-              {{ primary_alert.Headline | default('', true) }}
-            {% endif %}
-      - if:
-          - condition: template
-            value_template: >-
-              {{ alert_type not in ['TOR', 'Tornado Warning'] and alert_message | trim != '' }}
-        then:
-          - action: notify.notify_all
+          - action: notify.all
             data:
-              title: "{{ alert_type if alert_type | trim != '' else 'Weather alert' }}"
-              message: "{{ alert_message }}"
+              title: "Tornado Warning"
+              message: "Go to the basement now."
+              data:
+                tag: tornado-warning
+                persistent: true
+                url: "/?more-info-entity-id=sensor.nws_alerts"
+                clickAction: "/?more-info-entity-id=sensor.nws_alerts"
+                ttl: 0
+                priority: high
+                channel: alarm_stream
+                push:
+                  sound:
+                    name: default
+                    critical: 1
+                    volume: 1.0
+      # One push per new non-tornado alert, each with its own tag so a later
+      # alert never replaces an earlier one on the phone. Every alert gets a
+      # message (description, else headline, else its event name).
+      - alias: "Every other new alert: one normal push each"
+        repeat:
+          for_each: "{{ other_alerts }}"
+          sequence:
+            - variables:
+                alert_type: "{{ repeat.item.Event | default('', true) | trim or 'Weather alert' }}"
+                alert_message: >-
+                  {{ repeat.item.Description | default('', true) | trim
+                     or repeat.item.Headline | default('', true) | trim
+                     or alert_type }}
+            - action: notify.all
+              data:
+                title: "{{ alert_type }}"
+                message: "{{ alert_message }}"
+                data:
+                  tag: "nws-{{ (repeat.item.ID | default('alert', true) | string)[:12] }}"
+                  url: "/?more-info-entity-id=sensor.nws_alerts"
+                  clickAction: "/?more-info-entity-id=sensor.nws_alerts"
+      # Record the active alert IDs only after every push above has been sent:
+      # all new alerts were represented, and a failed push aborts the run
+      # before this step so the alert is retried on the next update. Runs are
+      # queued, so the next run always sees this write. Expired IDs drop out.
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.nws_alerts_notified_ids
+        data:
+          value: >-
+            {% set ns = namespace(ids=[]) %}
+            {% for alert in nws_alerts %}
+              {% set ns.ids = ns.ids + [(alert.ID | default('', true) | string)[:12]] %}
+            {% endfor %}
+            {{ (ns.ids | reject('eq', '') | join(' '))[:255] }}
 
   - id: window_open_departure_rain_warning
     alias: window_open_departure_rain_warning
+    description: "Warn the owner when leaving home or starting a trip with windows open and rain forecast in the next 12 hours, at most once an hour."
     mode: single
     trace:
       stored_traces: 10
@@ -450,6 +491,7 @@ automation:
 
   - id: window_open_home_rain_warning
     alias: window_open_home_rain_warning
+    description: "Warn the owner when home with windows open and rain is expected in the next 15 minutes, at most once an hour."
     mode: single
     trace:
       stored_traces: 10
@@ -503,6 +545,7 @@ automation:
 
   - id: window_open_cool_weather_reminder
     alias: window_open_cool_weather_reminder
+    description: "Remind the owner to close windows when it is cool outside and the thermostat is working hard (aux heat or long time to target) while windows are open."
     mode: single
     trace:
       stored_traces: 10
@@ -568,11 +611,22 @@ automation:
         data:
           title: "Check windows"
           message: "It's cool outside and the climate is working hard. Check for open windows."
+          data:
+            url: "/?more-info-entity-id=binary_sensor.any_window_open"
+            clickAction: "/?more-info-entity-id=binary_sensor.any_window_open"
+            actions:
+              - action: URI
+                title: Open windows
+                uri: "/?more-info-entity-id=binary_sensor.any_window_open"
+              - action: URI
+                title: Thermostat
+                uri: "/?more-info-entity-id=climate.my_ecobee"
 
     ## Automation to trigger a UI notification when there is an active weather alert.
     ## nws_dakota_county_alerts_alert_1 should always contain most recent alert.
   - id: weather_alert_ui_notification_1
     alias: Weather Alert UI Notification - 1
+    description: "Show a persistent UI notification for the latest NWS alert at startup and whenever the alert changes."
     trace:
       stored_traces: 10
     trigger:
@@ -599,50 +653,38 @@ automation:
             {% else %}
               Weather Alerts
             {% endif %}
+          # Alert 1 shows its full message; alerts 2-5 add a section each. An
+          # alert effective for over an hour collapses to its title only.
           message: >
-            {% if (states('sensor.nws_dakota_county_alerts_alert_1') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_effective'))|float) <= 3600) %}
-              {{ state_attr('sensor.nws_dakota_county_alerts_alert_1', 'display_message') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_1') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_effective'))|float) > 3600) %}
-              <hr>Alert: <br>{{ state_attr('sensor.nws_dakota_county_alerts_alert_1', 'display_title') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_2') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_2', 'alert_effective'))|float) <= 3600) %}
-              <hr>{{ state_attr('sensor.nws_dakota_county_alerts_alert_2', 'display_title') }}<br>
-              {{ state_attr('sensor.nws_dakota_county_alerts_alert_2', 'display_message') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_2') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_2', 'alert_effective'))|float) > 3600) %}
-              <hr>Alert: <br>{{ state_attr('sensor.nws_dakota_county_alerts_alert_2', 'display_title') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_3') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_3', 'alert_effective'))|float) <= 3600) %}
-              <hr>{{ state_attr('sensor.nws_dakota_county_alerts_alert_3', 'display_title') }}<br>
-              {{ state_attr('sensor.nws_dakota_county_alerts_alert_3', 'display_message') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_3') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_3', 'alert_effective'))|float) > 3600) %}
-              <hr>Alert: <br>{{ state_attr('sensor.nws_dakota_county_alerts_alert_3', 'display_title') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_4') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_4', 'alert_effective'))|float) <= 3600) %}
-              <hr>{{ state_attr('sensor.nws_dakota_county_alerts_alert_4', 'display_title') }}<br>
-              {{ state_attr('sensor.nws_dakota_county_alerts_alert_4', 'display_message') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_4') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_4', 'alert_effective'))|float) > 3600) %}
-              <hr>Alert: <br>{{ state_attr('sensor.nws_dakota_county_alerts_alert_4', 'display_title') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_5') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_5', 'alert_effective'))|float) <= 3600) %}
-              <hr>{{ state_attr('sensor.nws_dakota_county_alerts_alert_5', 'display_title') }}<br>
-              {{ state_attr('sensor.nws_dakota_county_alerts_alert_5', 'display_message') }}
-            {% endif %}
-            {% if (states('sensor.nws_dakota_county_alerts_alert_5') == 'on') and ((as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_5', 'alert_effective'))|float) > 3600) %}
-              <hr>Alert: <br>{{ state_attr('sensor.nws_dakota_county_alerts_alert_5', 'display_title') }}
-            {% endif %}
+            {% for n in range(1, 6) %}
+              {% set e = 'sensor.nws_dakota_county_alerts_alert_' ~ n %}
+              {% if is_state(e, 'on') %}
+                {% set fresh = (as_timestamp(now()) - as_timestamp(state_attr(e, 'alert_effective')) | float(0)) <= 3600 %}
+                {% if fresh and n == 1 %}
+                  {{ state_attr(e, 'display_message') }}
+                {% elif fresh %}
+                  <hr>{{ state_attr(e, 'display_title') }}<br>
+                  {{ state_attr(e, 'display_message') }}
+                {% else %}
+                  <hr>Alert: <br>{{ state_attr(e, 'display_title') }}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
       - action: input_text.set_value
         data:
           entity_id: input_text.nws_dakota_county_alerts_triggered_ui_alert_ids
-          value: "{{ state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_2', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_3', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_4', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_5', 'alert_id') }}"
+          value: >-
+            {{ range(1, 6)
+               | map('string')
+               | map('regex_replace', '^', 'sensor.nws_dakota_county_alerts_alert_')
+               | map('state_attr', 'alert_id')
+               | join(' ') }}
 
     ## Automation to dismiss UI notification if there are no active alerts for 30 minutes
     ## Disable or remove this automation if you don't want notifications to auto-dismiss
   - id: weather_alert_ui_notification_auto_dismiss_1
     alias: Weather Alert UI Notification Auto-dismiss - 1
+    description: "Dismiss the NWS alert UI notification after 30 minutes with no active alerts."
     trace:
       stored_traces: 10
     trigger:
@@ -662,64 +704,9 @@ automation:
         data:
           notification_id: "nws_dakota_county_alerts_alert"
 
-  ## Automation to push alerts via Pushbullet service
-  ## Disable or remove this automation if you don't use Pushbullet
-  - id: weather_alerts_pushbullet_notification_1
-    alias: Weather Alerts Pushbullet Notification - 1
-    trace:
-      stored_traces: 10
-    trigger:
-      - trigger: state
-        entity_id: sensor.nws_dakota_county_alerts_alert_1_last_changed
-    condition:
-      - condition: and
-        conditions:
-          - condition: state
-            entity_id: sensor.nws_dakota_county_alerts_alerts_are_active
-            state: "Yes"
-          - condition: template
-            value_template: "{{ (as_timestamp(now()) - as_timestamp(state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_sent'))) < 3600 }}"
-          - condition: template
-            value_template: "{{ state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_id') not in states('input_text.nws_dakota_county_alerts_triggered_pushbullet_alert_ids') }}"
-          - condition: template
-            value_template: >-
-              {% set alert_type = state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_event') | default('', true) %}
-              {{ 'Flood' not in alert_type and 'Tornado Warning' not in alert_type }}
-    action:
-      - action: @@PRIVATE:mobile_notify_service_02@@
-        data:
-          message: >
-            Current NWS Weather Alerts:
-
-            {% if states('sensor.nws_dakota_county_alerts_alerts_are_active') == "No" %}
-            No alerts at this time for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}.
-            {% endif %}
-            {% if states.sensor.nws_dakota_county_alerts_alert_1.state == "on" %}
-            {{ states.sensor.nws_dakota_county_alerts_alert_1.attributes.display_title }} for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}
-
-            {% endif %}
-            {% if states.sensor.nws_dakota_county_alerts_alert_2.state == "on" %}
-            {{ states.sensor.nws_dakota_county_alerts_alert_2.attributes.display_title }} for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}
-
-            {% endif %}
-            {% if states.sensor.nws_dakota_county_alerts_alert_3.state == "on" %}
-            {{ states.sensor.nws_dakota_county_alerts_alert_3.attributes.display_title }} for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}
-
-            {% endif %}
-            {% if states.sensor.nws_dakota_county_alerts_alert_4.state == "on" %}
-            {{ states.sensor.nws_dakota_county_alerts_alert_4.attributes.display_title }} for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}
-
-            {% endif %}
-            {% if states.sensor.nws_dakota_county_alerts_alert_5.state == "on" %}
-            {{ states.sensor.nws_dakota_county_alerts_alert_5.attributes.display_title }} for {{ entity_name('sensor.nws_dakota_county_alerts') | default('sensor.nws_dakota_county_alerts', true) }}
-            {% endif %}
-      - action: input_text.set_value
-        data:
-          entity_id: input_text.nws_dakota_county_alerts_triggered_pushbullet_alert_ids
-          value: "{{ state_attr('sensor.nws_dakota_county_alerts_alert_1', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_2', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_3', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_4', 'alert_id') }} {{ state_attr('sensor.nws_dakota_county_alerts_alert_5', 'alert_id') }}"
-
   - id: track_pressure_source_available_since
     alias: track_pressure_source_available_since
+    description: "Record when the house pressure sources last became available so falling-pressure trend sensors are ignored until their sample windows refill."
     trace:
       stored_traces: 10
     trigger:
@@ -820,11 +807,12 @@ input_text:
     max: 255
     initial: ""
 
-  nws_dakota_county_alerts_triggered_pushbullet_alert_ids:
-    name: Triggered Weather Alert IDs - Pushbullet
+  # No `initial`: the value restores across restarts so active alerts are
+  # not pushed again after a reboot. Written by notify_weather_alert.
+  nws_alerts_notified_ids:
+    name: Pushed NWS Alert IDs
     icon: mdi:information-variant
     max: 255
-    initial: ""
 
 ########################
 # Groups
@@ -843,6 +831,7 @@ script:
   ## Script creates UI notification and is called via automation defined above
   nws_dakota_county_alerts_popup_on_wx_alert:
     alias: Weather Alert Pop Up - 1
+    description: "Create or refresh the persistent UI notification describing the active NWS alerts."
     trace:
       stored_traces: 10
     sequence:
@@ -908,20 +897,27 @@ sensor:
   #  - ozone
 
   # Follow the Tesla's coordinates so rain detection works away from home.
+  # The REST platform renders resource_template once during setup and aborts
+  # the whole platform ("The resource is not set") if it renders empty. At
+  # startup neither the vehicle tracker nor zone.home may be ready yet, so the
+  # last branch always renders a coordinate-less URL. Open-Meteo answers it
+  # with an error payload, the value template reports -1 (no data, below the
+  # alert threshold), and the next poll re-renders with real coordinates
+  # (#1282). Never substitute fake coordinates here.
   - platform: rest
     name: @@PRIVATE:vehicle_entity_slug@@_precip_next_2hr
     unique_id: @@PRIVATE:vehicle_entity_slug@@_precip_next_2hr
     resource_template: >-
       {% set latitude = state_attr('@@PRIVATE:appdaemon_location_source_02@@', 'latitude') | float(default=none) %}
       {% set longitude = state_attr('@@PRIVATE:appdaemon_location_source_02@@', 'longitude') | float(default=none) %}
+      {% set home_lat = state_attr('zone.home', 'latitude') | float(default=none) %}
+      {% set home_lon = state_attr('zone.home', 'longitude') | float(default=none) %}
       {% if latitude is number and longitude is number %}
         https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(latitude) }}&longitude={{ '%.4f' | format(longitude) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
+      {% elif home_lat is number and home_lon is number %}
+        https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(home_lat) }}&longitude={{ '%.4f' | format(home_lon) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
       {% else %}
-        {% set home_lat = state_attr('zone.home', 'latitude') | float(default=none) %}
-        {% set home_lon = state_attr('zone.home', 'longitude') | float(default=none) %}
-        {% if home_lat is number and home_lon is number %}
-          https://api.open-meteo.com/v1/forecast?latitude={{ '%.4f' | format(home_lat) }}&longitude={{ '%.4f' | format(home_lon) }}&hourly=precipitation_probability&forecast_hours=2&timezone=auto
-        {% endif %}
+        https://api.open-meteo.com/v1/forecast?hourly=precipitation_probability&forecast_hours=2&timezone=auto
       {% endif %}
     scan_interval: 900
     timeout: 20

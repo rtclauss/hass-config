@@ -68,8 +68,10 @@ transport housekeeping, not debug alerts to remove.
 | Salt / filter shopping (`water_softener`, `climate`) | 3 | Stock is low at a useful shopping opportunity | Existing text-input purchase buttons; keep once per errand and suppress if no purchase is needed |
 | Diffuser oils (`diffusers`) | 3 | Six-month task is due and not already completed | Already has Replaced and one-cycle latch; preserve approved spec |
 | Plants (`plants`) | 3 | A specific treatable moisture/temperature problem remains | Existing plants link; distinguish sensor outage from a plant-care instruction |
+| Litter-Robot bag / litter (`litter_robot`) | 3 | Waste drawer at threshold or drawer-full status, or litter level low | Once-per-cycle latch with daily recheck; recovery clears by tag; drawer and litter-box buttons |
+| Cat pattern change / new cat (`smartcat`) | 2 or 3 | A cat's visits, visit length or weight changed from its baseline, or weigh-ins show an unknown cat | Push only for a newly appearing kind; ignore unavailable/unknown transitions; recovery and adding the cat clear by tag; insight/weight and details buttons |
 | Mouse caught (`mouse_trap`) | 3 | Trap needs checking/emptying | Reset counter is not the same task; provide trap/counter details and separate emptying from lifetime count |
-| Tire rotation (`car`) | 3 | Rotation is actually due | Add mileage/service information and completion state in a follow-up |
+| Tire rotation (`car`) | 3 | Rotation is actually due, counted from the last recorded service | Counts from the recorded rotation/replacement odometer; once-per-cycle latch with 09:00 recheck; Rotated button and input button record the service and clear by tag; tire status link |
 | 3D print complete (`octoprint`) | 3 or 4 | Print is ready for collection and owner can act | Add printer link; do not repeat normal completion as a fault |
 | Vacuum stalled (`AppDaemon`) | 3 | Robot needs physical help | Already has image/dashboard link; prioritize this over automatic retries and guest-veto skips |
 | Vacuum map decision / failed apply (`vacuum_map_guard`) | 3 | Owner choice is required or automatic keep failed | Already has Accept / Keep; add robot destination for a failed apply |
@@ -118,6 +120,7 @@ when its condition is false or already handled:
 | `AppDaemon RTL-SDR watchdog` | `[DRY RUN]` staged restart/shutdown descriptions | Rollout diagnostic. Current docs require every-stage observation; preserve dry-run safety and revise rollout policy explicitly before quieting it |
 | `utilities` | Generic stale-entity list | Diagnostic until actual loss of required function is established; unchanged state alone is not failed reporting |
 | `camera`, `alerts` | Pet spotted, motion snapshot | Optional activity; relevant armed-away security evidence belongs on the existing incident; preserve guest privacy |
+| `frigate` (trial) | Front-door person (skipped for listed names), raccoon under deck, pet spotted | Owner-requested trial alerts; inert while Frigate is stopped; open the Frigate app page; pet alert mirrors the `camera` one |
 | `cleaning`, UI Live Activities | Cleaning/progress/phase/completed updates | Silent ongoing activity only; exception requiring help is a separate task |
 | `alerts` | Shared-notification TV mirror | Amplification, not a new task; restrict to selected urgent incidents in routing work |
 | `house_mode` | Generic caller-provided transition message | Classify the caller's task; normal transitions should not inject success pushes |
@@ -138,9 +141,9 @@ when its condition is false or already handled:
 4. **Task-free persistent clutter:** blind diagnostics and vacuum completion were
    present alongside real maintenance work. Separate these from the maintenance
    list so the necessary work remains visible.
-5. **Misleading existing button:** Z2M's button titled "Z2M failed" handles
-   `REBOOT_Z2M_COUNTER`, which resets a recovery counter. It is not a cancel-host-
-   restart action. Rename it to its actual effect before presenting it as a fix.
+5. **Misleading existing button (fixed 2026-11-29):** Z2M's button titled "Z2M
+   failed" handles `REBOOT_Z2M_COUNTER`, which resets a recovery counter. It is
+   not a cancel-host-restart action. It is now titled "Reset recovery counter".
 
 ## Current task relevance at the audit snapshot
 
@@ -156,6 +159,26 @@ when its condition is false or already handled:
 
 These are reported states at one point in time, not verified physical outcomes or
 permanent facts. They must not become hardcoded notification suppressions.
+
+## Routing pass (2026-11-29)
+
+Every push now opens a relevant page or entity; see the routing contract in
+[notification_policy.md](notification_policy.md). Findings from that pass:
+
+- Live Activities for the vacuum, washer, and dryer opened `/lovelace/0`, the
+  auto-generated default dashboard. They now open their own machine.
+- `send_nest_airport_home_eta` passed its destination as the string
+  `url:"..."` rather than a mapping, so the app received none. Fixed.
+- The main-level Valetudo robot's map-guard topics (`valetudo/mainlevel/...`)
+  have no Home Assistant vacuum entity; those notices open the MQTT integration
+  page. Confirm whether that robot still exists before relying on the guard.
+- `switch.christmas_tree` is not currently registered (seasonal). Tree notices
+  open whichever tree entity is reported, else the power script.
+- `binary_sensor.octoprint_printing` was unavailable at the time of the pass.
+- Routine pushes the audit marks for quieting (trip/vacation/curling/welcome
+  messages) received destinations, not removal. Quieting them is still
+  separate work.
+- Phone-side taps and buttons have not been exercised on a real notification.
 
 ## Implementation boundary
 

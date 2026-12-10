@@ -18,9 +18,10 @@
 - Re-check unresolved Codex threads after merge.
 
 ## Review guidelines
-- Skip `custom_components/**`. It is vendored third-party code refreshed from HACS, not authored here, so do not review it or leave comments on it.
-- If a PR touches only `custom_components/**`, say that it is a vendored-integration refresh and stop.
-- Spend review attention on our own config: `packages/`, `lovelace/`, `esphome/`, `appdaemon/`, `scripts/`, `tests/`, `docs/`, and `specs/`.
+- Skip `custom_components/**` except `custom_components/smartcat/`. The rest is vendored third-party code refreshed from HACS, not authored here, so do not review it or leave comments on it.
+- Review `custom_components/smartcat/` like our own config: it is authored here (see `docs/smartcat.md`).
+- If a PR touches only vendored `custom_components/**` (not `smartcat/`), say that it is a vendored-integration refresh and stop.
+- Spend review attention on our own config: `packages/`, `lovelace/`, `esphome/`, `appdaemon/`, `scripts/`, `tests/`, `docs/`, `specs/`, and `custom_components/smartcat/`.
 
 ## Room Intent
 - Use `docs/room_intent.yaml` as the source of truth for room purpose, guest privacy, and room-sensitive automation behavior.
@@ -68,8 +69,19 @@
 ## Notifications
 - Use `docs/notification_policy.md` as the source of truth before adding or changing push notifications, persistent notices, notification buttons/links, or their routing. `docs/notification_audit.md` classifies the remaining producers and follow-ups.
 - Push only when a task needs attention. Routine reports, successful automatic actions, and changing measurements stay in Home Assistant; recoveries update the original alert silently instead of sending a new one.
-- Buttons and tap targets open relevant status (`url` for Apple, `clickAction` for Android); do not link a safety alert to a control whose dialog makes the wrong action one tap away.
+- Every phone push sets `url` (Apple) and `clickAction` (Android) to the same Home Assistant path for the relevant page, device, or entity. Buttons are `URI` status links or actions with a `mobile_app_notification_action` handler; device commands go through `packages/notification_actions.yaml` and only close, lock, or shut off. Do not link a safety alert to a control whose dialog makes the wrong action one tap away.
 - Test with `uv run --with pytest pytest tests/test_actionable_notifications.py`.
+
+## Coffee Station
+- Use `docs/coffee_station.md` as the source of truth before changing `appdaemon/apps/coffee_station.py`, its `apps.yaml` block, `packages/coffee.yaml`, or `lovelace/dashboards/coffee.yaml`.
+- The AppDaemon app is the only thing that may turn the coffee maker ON; YAML automations may only switch it off. Arming may persist across restarts only under the safe-recovery rules in `docs/coffee_station.md` (owner decision 2026-11-28); a restored arming must never start a brew by itself.
+- Do not energize the real appliance from tests or automation runs. Test with `uv run --with pytest pytest tests/test_appdaemon_coffee_station.py tests/test_coffee_package.py`.
+
+## Frigate Trial / Scrypted Swap
+- Use `docs/frigate_trial.md` as the source of truth before changing `packages/frigate.yaml`, `deploy/frigate/config.example.yml`, `script.camera_stack_switch`, or any Frigate-side camera alert.
+- Scrypted stays the default stack. Only one of Scrypted and Frigate runs at a time because they share one Coral USB; swap with `script.camera_stack_switch`, never by starting both.
+- The Frigate config template holds placeholders only. Camera hosts, credentials, and MQTT credentials live in the filled copy on the Home Assistant host and are never committed. Names for the person-alert skip list live in `input_text.frigate_suppress_alert_names`, not in the repo.
+- Keep the Frigate pet alert aligned with `living_room_camera_animal_detected_notify` in `packages/camera.yaml` (the Dining Room camera's legacy id is `living_room`).
 
 ## Local Runtime Targets
 - Keep machine-local runtime verification targets in `AGENTS.local.md`.

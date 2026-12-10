@@ -86,6 +86,8 @@ def _load_package(name):
         pass
 
     Loader.add_constructor("!secret", lambda loader, node: loader.construct_scalar(node))
+    # Other HA tags (!include, ...) are irrelevant to notification routing.
+    Loader.add_multi_constructor("!", lambda loader, suffix, node: None)
     return yaml.load((ROOT / "packages" / f"{name}.yaml").read_text(), Loader=Loader)
 
 
@@ -98,6 +100,9 @@ def _walk_actions(value):
     elif isinstance(value, list):
         for child in value:
             yield from _walk_actions(child)
+
+
+_SECURE_CONTROL_ACTIONS = {"NOTIFY_CLOSE_GARAGE", "NOTIFY_LOCK_FRONT_DOOR", "NOTIFY_SHUT_OFF_WATER"}
 
 
 @pytest.mark.parametrize(
@@ -118,6 +123,10 @@ def _walk_actions(value):
         ("weather", "window_open_home_rain_warning"),
         ("water_softener", "notify_refill_salt"),
         ("water_softener", "water_softener_forecast_refill_reminder"),
+        ("litter_robot", "litter_robot_replace_bag_reminder"),
+        ("litter_robot", "litter_robot_add_litter_reminder"),
+        ("smartcat", "smartcat_cat_needs_attention"),
+        ("smartcat", "smartcat_new_cat_suspected"),
     ],
 )
 def test_attention_alerts_have_cross_platform_links_and_uri_buttons(package, automation_id):
@@ -138,8 +147,11 @@ def test_attention_alerts_have_cross_platform_links_and_uri_buttons(package, aut
         assert data["url"].startswith("/")
         assert 1 <= len(data["actions"]) <= 3  # Android's action limit.
         for button in data["actions"]:
-            assert button["action"] == "URI"  # No unhandled event or device command.
             assert button["title"]
+            if button["action"] != "URI":
+                # Only the shared safe-direction commands (close, lock, shut off).
+                assert button["action"] in _SECURE_CONTROL_ACTIONS
+                continue
             assert button["uri"].startswith("/?more-info-entity-id=")
             rendered = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(
                 button["uri"]
@@ -248,3 +260,135 @@ def test_local_persistent_notices_do_not_receive_mobile_only_data():
         for action in _walk_actions(_load_package(name)):
             if action["action"] == "persistent_notification.create":
                 assert set(action["data"]) <= {"title", "message", "notification_id"}
+
+
+# --- Every phone push opens something relevant (owner request, 2026-11-29) ---
+
+# Non-phone targets: a TV overlay has no tap target or buttons.
+_NON_PHONE_SERVICES = {"notify.lg_webos_tv_oled65c4aua_dusqljr"}
+# Companion-app commands, not visible notifications.
+_COMMAND_MESSAGES = {"clear_notification", "request_location_update", "remove_channel"}
+# Decline buttons whose intended effect is "do nothing": the automation simply
+# times out or carries on. They need no handler.
+_DECLINE_ONLY_ACTIONS = {"IGNORE_GARAGE", "DISABLE_GUEST"}
+
+
+def _all_packages():
+    for path in sorted((ROOT / "packages").glob("*.yaml")):
+        config = _load_package(path.stem)
+        if isinstance(config, dict):
+            yield path.stem, config
+
+
+def _phone_pushes():
+    for package, config in _all_packages():
+        for section in ("automation", "script"):
+            items = config.get(section) or []
+            if isinstance(items, dict):
+                items = [dict(body, id=key) for key, body in items.items()]
+            for item in items:
+                for action in _walk_actions(item):
+                    service = action["action"]
+                    if not service.startswith(("notify.", "mobile_notify_service")):
+                        continue
+                    if service in _NON_PHONE_SERVICES:
+                        continue
+                    data = action.get("data") or {}
+                    if str(data.get("message", "")).strip() in _COMMAND_MESSAGES:
+                        continue
+                    yield f"{package}:{item.get('id') or item.get('alias')}", data
+
+
+def _handled_notification_actions():
+    handled = set()
+    for _, config in _all_packages():
+        for automation in config.get("automation") or []:
+            for node in _walk_dicts(automation):
+                if node.get("event_type") == "mobile_app_notification_action":
+                    action = (node.get("event_data") or {}).get("action")
+                    if action:
+                        handled.add(action)
+    return handled
+
+
+def _walk_dicts(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from _walk_dicts(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _walk_dicts(child)
+
+
+class _ExampleEntity(str):
+    """Any trigger attribute renders as an entity ID, e.g. trigger.from_state.entity_id."""
+
+    def __new__(cls):
+        return super().__new__(cls, "sensor.example")
+
+    def __getattr__(self, name):
+        return _ExampleEntity()
+
+
+def _render_destination(url):
+    """Render a destination template with every state unknown and every variable empty.
+
+    Each branch of a conditional destination must still be a Home Assistant path.
+    """
+    env = jinja2.Environment(undefined=jinja2.ChainableUndefined)
+    stubs = {
+        "states": lambda *args, **kwargs: "unknown",
+        "is_state": lambda *args, **kwargs: False,
+        "state_attr": lambda *args, **kwargs: None,
+        "device_id": lambda *args, **kwargs: None,
+        "has_value": lambda *args, **kwargs: False,
+        "trigger": _ExampleEntity(),
+    }
+    return env.from_string(str(url)).render(**stubs).strip()
+
+
+def test_every_phone_push_has_a_cross_platform_destination():
+    missing = []
+    for source, data in _phone_pushes():
+        extra = data.get("data")
+        if not isinstance(extra, dict):
+            missing.append(f"{source}: no data mapping")
+            continue
+        url, click = extra.get("url"), extra.get("clickAction")
+        if not url or url != click:
+            missing.append(f"{source}: url={url!r} clickAction={click!r}")
+        else:
+            rendered = _render_destination(url)
+            if not rendered.startswith("/") or "://" in rendered:
+                missing.append(f"{source}: destination {rendered!r} is not a Home Assistant page")
+    assert not missing, "\n".join(missing)
+
+
+def test_every_notification_button_opens_status_or_has_a_handler():
+    handled = _handled_notification_actions() | _DECLINE_ONLY_ACTIONS
+    # AppDaemon apps handle their own buttons (coffee_station: COFFEE_STOP/DISARM).
+    problems = []
+    for source, data in _phone_pushes():
+        extra = data.get("data") if isinstance(data.get("data"), dict) else {}
+        buttons = extra.get("actions") or []
+        if len(buttons) > 3:
+            problems.append(f"{source}: {len(buttons)} buttons (Android shows 3)")
+        for button in buttons:
+            if button["action"] == "URI":
+                if not str(button.get("uri", "")).startswith("/"):
+                    problems.append(f"{source}: URI button {button.get('title')!r} leaves Home Assistant")
+            elif button["action"] not in handled:
+                problems.append(f"{source}: button {button['action']} has no handler")
+    assert not problems, "\n".join(problems)
+
+
+def test_secure_control_buttons_only_move_devices_to_their_safe_state():
+    automation, = _load_package("notification_actions")["automation"]
+    calls = {a["action"]: a["target"]["entity_id"] for a in _walk_actions(automation)
+             if "target" in a}
+    assert calls == {
+        "cover.close_cover": "cover.garage_door",
+        "lock.lock": "lock.front_door_lock",
+        "switch.turn_off": "switch.basement_water_shutoff",
+    }

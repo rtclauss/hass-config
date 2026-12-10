@@ -431,9 +431,16 @@ class RtlSdrWatchdog(hass.Hass):
         if self.dry_run:
             title = "[DRY RUN] " + title
 
+        # Tap opens the rtlamr2mqtt app (url: Apple, clickAction: Android).
+        app_page = "/hassio/addon/{}/info".format(self.addon_slug)
+        data = {
+            "url": app_page,
+            "clickAction": app_page,
+            "actions": [{"action": "URI", "title": "App logs", "uri": "/hassio/addon/{}/logs".format(self.addon_slug)}],
+        }
         for service in filter(None, (self.notify_service, self.secondary_notify_service if key == "shutdown" else None)):
             try:
-                self.call_service(service, title=title, message=message)
+                self.call_service(service, title=title, message=message, data=data)
             except Exception as err:  # noqa: BLE001
                 self.log("rtlsdr_watchdog: notify via {} failed: {}".format(service, err), level="WARNING")
 

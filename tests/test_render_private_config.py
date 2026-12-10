@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -13,7 +15,9 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.render_private_config import RenderError, render_all  # noqa: E402
+from scripts.render_private_config import (  # noqa: E402
+    RenderError, refresh_synthetic, render_all,
+)
 
 
 def _fixture(root: Path, files: list[tuple[str, str]], values: dict[str, str]) -> tuple[Path, Path]:
@@ -201,6 +205,125 @@ def test_missing_only_keeps_existing_private_render(tmp_path: Path) -> None:
     assert render_all(tmp_path, manifest, values, missing_only=True) == 2
     assert (tmp_path / "first.yaml").read_text() == "name: Private first\n"
     assert (tmp_path / "second.yaml").read_text() == "name: Synthetic second\n"
+
+
+def test_refresh_synthetic_rerenders_its_own_stale_output(tmp_path: Path) -> None:
+    """A template change after a branch switch must not leave stale YAML (#1270)."""
+    template = tmp_path / "package.tmpl"
+    template.write_text("name: @@PRIVATE:owner@@\nmode: old\n")
+    manifest, values = _fixture(
+        tmp_path, [("package.tmpl", "packages/package.yaml")], {"owner": "Synthetic"},
+    )
+    output = tmp_path / "packages/package.yaml"
+
+    record, foreign = refresh_synthetic(tmp_path, manifest, values, {})
+    assert output.read_text() == "name: Synthetic\nmode: old\n"
+    assert foreign == []
+
+    template.write_text("name: @@PRIVATE:owner@@\nmode: new\n")
+    assert render_all(tmp_path, manifest, values, missing_only=True) == 1
+    assert output.read_text() == "name: Synthetic\nmode: old\n"
+
+    record, foreign = refresh_synthetic(tmp_path, manifest, values, record)
+    assert output.read_text() == "name: Synthetic\nmode: new\n"
+    assert output.stat().st_mode & 0o777 == 0o600
+    assert foreign == []
+    assert render_all(tmp_path, manifest, values, check=True) == 1
+
+
+def test_refresh_synthetic_never_replaces_real_or_edited_renders(tmp_path: Path) -> None:
+    template = tmp_path / "package.tmpl"
+    template.write_text("name: @@PRIVATE:owner@@\n")
+    manifest, values = _fixture(
+        tmp_path,
+        [("package.tmpl", "real.yaml"), ("package.tmpl", "edited.yaml")],
+        {"owner": "Synthetic"},
+    )
+    record, _ = refresh_synthetic(tmp_path, manifest, values, {})
+    (tmp_path / "real.yaml").write_text("name: Private owner\n")
+    (tmp_path / "edited.yaml").write_text("name: Synthetic\n# local edit\n")
+    template.write_text("name: @@PRIVATE:owner@@\nmode: new\n")
+
+    new_record, foreign = refresh_synthetic(tmp_path, manifest, values, record)
+    assert (tmp_path / "real.yaml").read_text() == "name: Private owner\n"
+    assert (tmp_path / "edited.yaml").read_text() == "name: Synthetic\n# local edit\n"
+    assert foreign == ["real.yaml", "edited.yaml"]
+    assert new_record == {}
+
+
+def test_refresh_synthetic_adopts_matching_and_reports_unknown_stale(tmp_path: Path) -> None:
+    """Outputs from before the record existed are adopted only when current."""
+    (tmp_path / "a.tmpl").write_text("a: @@PRIVATE:owner@@\n")
+    (tmp_path / "b.tmpl").write_text("b: @@PRIVATE:owner@@\nmode: new\n")
+    manifest, values = _fixture(
+        tmp_path, [("a.tmpl", "a.yaml"), ("b.tmpl", "b.yaml")], {"owner": "Synthetic"},
+    )
+    (tmp_path / "a.yaml").write_text("a: Synthetic\n")
+    (tmp_path / "b.yaml").write_text("b: Synthetic\nmode: old\n")
+
+    record, foreign = refresh_synthetic(tmp_path, manifest, values, {})
+    assert set(record) == {"a.yaml"}
+    assert foreign == ["b.yaml"]
+    assert (tmp_path / "b.yaml").read_text() == "b: Synthetic\nmode: old\n"
+
+    (tmp_path / "a.tmpl").write_text("a: @@PRIVATE:owner@@\nmode: new\n")
+    refresh_synthetic(tmp_path, manifest, values, record)
+    assert (tmp_path / "a.yaml").read_text() == "a: Synthetic\nmode: new\n"
+
+
+def test_refresh_synthetic_validates_before_writing(tmp_path: Path) -> None:
+    (tmp_path / "good.tmpl").write_text("name: @@PRIVATE:owner@@\n")
+    (tmp_path / "bad.tmpl").write_text("name: @@PRIVATE:absent@@\n")
+    manifest, values = _fixture(
+        tmp_path, [("good.tmpl", "good.yaml"), ("bad.tmpl", "bad.yaml")], {"owner": "Synthetic"},
+    )
+    with pytest.raises(RenderError, match="absent"):
+        refresh_synthetic(tmp_path, manifest, values, {})
+    assert not (tmp_path / "good.yaml").exists()
+
+
+def test_session_refresh_rerenders_stale_synthetic_output_end_to_end(tmp_path: Path) -> None:
+    """Running pytest twice across a template change picks up the new template."""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "examples").mkdir()
+    (tmp_path / "private_templates").mkdir()
+    shutil.copy(ROOT / "tests/conftest.py", tmp_path / "tests/conftest.py")
+    shutil.copy(ROOT / "scripts/render_private_config.py", tmp_path / "scripts/render_private_config.py")
+    (tmp_path / "scripts/__init__.py").write_text("")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True, capture_output=True)
+    (tmp_path / ".gitignore").write_text("packages/\n")
+    (tmp_path / "docs/private_config_manifest.json").write_text(json.dumps({"version": 1, "files": [
+        {"template": "private_templates/pkg.yaml.tmpl", "output": "packages/pkg.yaml"},
+    ]}))
+    (tmp_path / "examples/private_values.example.json").write_text(json.dumps({"owner": "Synthetic"}))
+    template = tmp_path / "private_templates/pkg.yaml.tmpl"
+    template.write_text("owner: @@PRIVATE:owner@@\nmode: old\n")
+    (tmp_path / "tests/test_pkg.py").write_text(
+        "from pathlib import Path\n"
+        "import os\n"
+        "def test_mode():\n"
+        "    text = (Path(__file__).parents[1] / 'packages/pkg.yaml').read_text()\n"
+        "    assert f\"mode: {os.environ['EXPECTED_MODE']}\" in text\n"
+    )
+
+    def run(mode: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:randomly", "tests"],
+            cwd=tmp_path, capture_output=True, text=True,
+            env={**os.environ, "EXPECTED_MODE": mode},
+        )
+
+    assert run("old").returncode == 0
+    template.write_text("owner: @@PRIVATE:owner@@\nmode: new\n")
+    result = run("new")
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    (tmp_path / "packages/pkg.yaml").write_text("owner: Private\nmode: real\n")
+    result = run("real")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "packages/pkg.yaml" in result.stdout
 
 
 def test_public_media_template_contains_no_concrete_account_or_device_ids() -> None:

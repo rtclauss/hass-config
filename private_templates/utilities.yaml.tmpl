@@ -156,6 +156,7 @@ alarm_control_panel: []
 ########################
 automation:
   - alias: check_non_responding_entities
+    description: "Every 12 hours, raise a persistent notification listing entities that have stopped reporting, and dismiss it when none are stale."
     id: check_non_responding_entities
     trace:
       stored_traces: 10
@@ -201,6 +202,7 @@ automation:
 
   - id: switch_electrical_tariff
     alias: switch_electrical_tariff
+    description: "Switch the electricity tariff selectors and rate to the summer rate on June 1 and back to the non-summer rate on October 1."
     trace:
       stored_traces: 10
     trigger:
@@ -325,6 +327,12 @@ automation:
       - action: select.select_option
         continue_on_error: true
         target:
+          entity_id: select.weekly_ev_charging
+        data:
+          option: "{{ ev_tariff }}"
+      - action: select.select_option
+        continue_on_error: true
+        target:
           entity_id: select.monthly_ev_charging
         data:
           option: "{{ ev_tariff }}"
@@ -382,6 +390,12 @@ automation:
             kWh this hour, about ${{ "%.2f" | format(anomaly_cost | float(default=0)) }}.
           data:
             tag: energy-anomaly-high-load
+            url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/energy"
+            clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/energy"
+            actions:
+              - action: URI
+                title: Energy dashboard
+                uri: "/energy"
 
   - id: notify_weekly_energy_cost_summary
     alias: notify_weekly_energy_cost_summary
@@ -531,6 +545,8 @@ automation:
           message: "Trip mode active — water main will shut off in 4 hours. Cancel?"
           data:
             tag: water-shutoff-on-trip
+            url: "/?more-info-entity-id=switch.basement_water_shutoff"
+            clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
             actions:
               - action: CANCEL_WATER_SHUTOFF
                 title: "Cancel"
@@ -558,6 +574,8 @@ automation:
                   message: "Water main shutoff cancelled."
                   data:
                     tag: water-shutoff-on-trip
+                    url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                    clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
           - conditions:
               - condition: state
                 entity_id: input_boolean.trip_guest_visit_active
@@ -568,6 +586,8 @@ automation:
                   message: "Water main shutoff skipped: guest visit in progress (shuts off when the door locks)."
                   data:
                     tag: water-shutoff-on-trip
+                    url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                    clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
         default:
           - action: switch.turn_off
             target:
@@ -577,6 +597,8 @@ automation:
               message: "Water main shut off."
               data:
                 tag: water-shutoff-on-trip
+                url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
 
   - alias: water_restore_on_return_home
     id: water_restore_on_return_home
@@ -600,6 +622,8 @@ automation:
           message: "Trip ended — water main will turn on in 5 minutes. Cancel?"
           data:
             tag: water-restore-return-home
+            url: "/?more-info-entity-id=switch.basement_water_shutoff"
+            clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
             actions:
               - action: CANCEL_WATER_RESTORE_HOME
                 title: "Cancel"
@@ -627,6 +651,8 @@ automation:
                   message: "Water main restore cancelled."
                   data:
                     tag: water-restore-return-home
+                    url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                    clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
         default:
           - action: switch.turn_on
             target:
@@ -636,6 +662,8 @@ automation:
               message: "Water main restored."
               data:
                 tag: water-restore-return-home
+                url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
 
   - alias: water_restore_on_guest_arrival
     id: water_restore_on_guest_arrival
@@ -662,6 +690,8 @@ automation:
           message: "Guest arrived during trip — water main will turn on in 5 minutes. Cancel?"
           data:
             tag: water-restore-guest-arrival
+            url: "/?more-info-entity-id=switch.basement_water_shutoff"
+            clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
             actions:
               - action: CANCEL_WATER_RESTORE_GUEST
                 title: "Cancel"
@@ -689,6 +719,8 @@ automation:
                   message: "Water main restore cancelled."
                   data:
                     tag: water-restore-guest-arrival
+                    url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                    clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
         default:
           - action: switch.turn_on
             target:
@@ -698,8 +730,11 @@ automation:
               message: "Water main restored for guest."
               data:
                 tag: water-restore-guest-arrival
+                url: "/?more-info-entity-id=switch.basement_water_shutoff"
+                clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
 
   - alias: Turn Sump Back On
+    description: "Keep the sump pump plug powered: turn it back on whenever it turns off and at startup."
     id: turn_sump_back_on
     trace:
       stored_traces: 10
@@ -721,6 +756,7 @@ automation:
             - switch.basement_sump_pump
 
   - alias: Turn Laundry Plugs Back On
+    description: "Keep the washer and dryer plugs powered: turn them back on whenever they turn off and at startup."
     id: turn_laundry_plugs_back_on
     trace:
       stored_traces: 10
@@ -745,6 +781,7 @@ automation:
             - switch.laundry_room_dryer
 
   - alias: Notify Sump Pit Getting Full
+    description: "Warn everyone when the sump pit is getting full (fill distance below 0.3)."
     id: notify_sump_pit_getting_full
     trace:
       stored_traces: 10
@@ -768,6 +805,7 @@ automation:
             # during a high-water alert.
 
   - alias: Notify Sump Pit Full
+    description: "Alert everyone urgently when the sump pit is nearly full (fill distance below 0.2); deliberately no pump-switch link in the notification."
     id: notify_sump_pit_full
     trace:
       stored_traces: 10
@@ -849,6 +887,9 @@ automation:
               - action: notify.all
                 data:
                   message: DO NOT put out bins tonight. Garbage day has changed!
+                  data: &garbage_destination
+                    url: "/?more-info-entity-id=sensor.garbage_pickup_date"
+                    clickAction: "/?more-info-entity-id=sensor.garbage_pickup_date"
           - conditions:
               - alias: Pickup is tomorrow
                 condition: template
@@ -860,6 +901,7 @@ automation:
                 data:
                   message: >-
                     Put out bins tonight. Garbage tomorrow.
+                  data: *garbage_destination
 
   - alias: Restart CPAP
     id: restart_cpap
@@ -886,6 +928,7 @@ automation:
           entity_id: switch.owner_suite_cpap_plug
 
   - alias: Turn CPAP Back On
+    description: "Turn the CPAP plug back on after it has been off for 20 minutes, and at startup."
     id: turn_CPAP_back_on
     trace:
       stored_traces: 10

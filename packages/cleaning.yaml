@@ -683,6 +683,8 @@ automation:
                       {{ '#FB8C00' if
                       is_state('input_boolean.x40_ultra_orchestrator_interrupted', 'on') else
                       '#43A047' }}
+                    url: /?more-info-entity-id=vacuum.x40_ultra
+                    clickAction: /?more-info-entity-id=vacuum.x40_ultra
               - action: input_boolean.turn_off
                 target:
                   entity_id: input_boolean.x40_ultra_orchestrator_interrupted
@@ -720,7 +722,8 @@ automation:
                     notification_icon: mdi:robot-vacuum-alert
                     notification_icon_color: "#E53935"
                     progress_bar_color: "#E53935"
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=vacuum.x40_ultra
+                    clickAction: /?more-info-entity-id=vacuum.x40_ultra
           - conditions:
               - condition: state
                 entity_id: vacuum.x40_ultra
@@ -780,7 +783,8 @@ automation:
                     progress_bar_color: >-
                       {{ '#00ACC1' if is_state('select.x40_ultra_cleaning_mode', 'mopping') else
                       '#1E88E5' }}
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=vacuum.x40_ultra
+                    clickAction: /?more-info-entity-id=vacuum.x40_ultra
 
   - id: washer_live_activity
     alias: Washer Live Activity
@@ -831,7 +835,8 @@ automation:
                     notification_icon: mdi:washing-machine
                     notification_icon_color: "#1E88E5"
                     progress_bar_color: "#1E88E5"
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=input_select.washer_state
+                    clickAction: /?more-info-entity-id=input_select.washer_state
           - conditions:
               - condition: state
                 entity_id: input_select.washer_state
@@ -853,7 +858,8 @@ automation:
                     notification_icon: mdi:washing-machine
                     notification_icon_color: "#43A047"
                     progress_bar_color: "#43A047"
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=input_select.washer_state
+                    clickAction: /?more-info-entity-id=input_select.washer_state
           - conditions:
               - condition: state
                 entity_id: input_select.washer_state
@@ -873,7 +879,8 @@ automation:
                     notification_icon: mdi:washing-machine-alert
                     notification_icon_color: "#E53935"
                     progress_bar_color: "#E53935"
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=input_select.washer_state
+                    clickAction: /?more-info-entity-id=input_select.washer_state
           - conditions:
               - condition: state
                 entity_id: input_select.washer_state
@@ -970,6 +977,8 @@ automation:
                     notification_icon: mdi:tumble-dryer
                     notification_icon_color: "#43A047"
                     progress_bar_color: "#43A047"
+                    url: /?more-info-entity-id=input_select.dryer_state
+                    clickAction: /?more-info-entity-id=input_select.dryer_state
               - delay: "00:02:00"
               - action: !secret mobile_notify_service_02
                 data:
@@ -999,7 +1008,8 @@ automation:
                     notification_icon: mdi:tumble-dryer
                     notification_icon_color: "#FB8C00"
                     progress_bar_color: "#FB8C00"
-                    url: /lovelace/0
+                    url: /?more-info-entity-id=input_select.dryer_state
+                    clickAction: /?more-info-entity-id=input_select.dryer_state
 
 ########################
 # Binary Sensors

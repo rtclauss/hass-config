@@ -906,7 +906,7 @@
         "private_templates/car.yaml.tmpl"
       ],
       "classification": "non-privacy planner transport, fail-safe and reporting change",
-      "reason": "Issue #1198 (https://github.com/rtclauss/hass-config/issues/1198): Waze blocked the address-autocomplete endpoint pywaze used to resolve an address string into coordinates (eifinger/pywaze#119), so the Tesla departure planner's waze_travel_time.get_travel_times calls fail for any address input. This moves those lookups onto coordinates (origin from zone.home's own latitude/longitude, destination geocoded through a new rest_command.geocode_address and cached on the sensor) and makes a located candidate that cannot be scored fail safe instead of degrading to 0 mi. Public config only: no @@PRIVATE markers, private values, manifest entries, renderer targets, rendered-output handling, or live credentials change, and the added Nominatim User-Agent is a public contact string following the same convention as PR #1194. specs/private_runtime_config.allium is intentionally not edited; covered by tests/test_issue_tesla_planner_waze_geocode.py and tests/test_issue_tesla_planner_flight_exclusion.py. Also covers issue #1202 (https://github.com/rtclauss/hass-config/issues/1202): the planner now reports the day's chained round-trip mileage and a shortfall advisory, and exposes day_round_trip_mi / trip_count on binary_sensor.upcoming_trip_charging. That is reporting only - the charge-limit tiers are unchanged and no day-total value feeds the decision - and it adds input_number.tesla_usable_range_mi, a public calibration helper. No @@PRIVATE markers, private values, manifest entries, renderer targets, rendered-output handling or live credentials change. This entry intentionally carries no allowed_changed_line_patterns, so it classifies any change to this template; keep this reason current when editing it. Covered by tests/test_issue_tesla_planner_day_total.py and tests/test_issue_tesla_scheduled_departure_params.py."
+      "reason": "Issue #1198 (https://github.com/rtclauss/hass-config/issues/1198): Waze blocked the address-autocomplete endpoint pywaze used to resolve an address string into coordinates (eifinger/pywaze#119), so the Tesla departure planner's waze_travel_time.get_travel_times calls fail for any address input. This moves those lookups onto coordinates (origin from zone.home's own latitude/longitude, destination geocoded through a new rest_command.geocode_address and cached on the sensor) and makes a located candidate that cannot be scored fail safe instead of degrading to 0 mi. Public config only: no @@PRIVATE markers, private values, manifest entries, renderer targets, rendered-output handling, or live credentials change, and the added Nominatim User-Agent is a public contact string following the same convention as PR #1194. specs/private_runtime_config.allium is intentionally not edited; covered by tests/test_issue_tesla_planner_waze_geocode.py and tests/test_issue_tesla_planner_flight_exclusion.py. Also covers issue #1202 (https://github.com/rtclauss/hass-config/issues/1202): the planner now reports the day's chained round-trip mileage and a shortfall advisory, and exposes day_round_trip_mi / trip_count on binary_sensor.upcoming_trip_charging. That is reporting only - the charge-limit tiers are unchanged and no day-total value feeds the decision - and it adds input_number.tesla_usable_range_mi, a public calibration helper. No @@PRIVATE markers, private values, manifest entries, renderer targets, rendered-output handling or live credentials change. This entry intentionally carries no allowed_changed_line_patterns, so it classifies any change to this template; keep this reason current when editing it. Covered by tests/test_issue_tesla_planner_day_total.py and tests/test_issue_tesla_scheduled_departure_params.py. Also covers issue #1267 (https://github.com/rtclauss/hass-config/issues/1267): the tire_rotation reminder now counts from a recorded rotation/replacement odometer instead of odometer multiples, adding public helpers input_number.tesla_tire_service_odometer, input_number.tesla_tire_rotation_interval_mi, input_boolean.tesla_tire_rotation_reminder_sent, input_button.tesla_tires_serviced and template sensor.tesla_tire_rotation_miles_remaining. It reuses only the existing @@PRIVATE:vehicle_entity_slug@@ odometer marker and the shared notify.all service; no new @@PRIVATE keys, private values, manifest entries, renderer behavior or rendered-output handling change. Covered by tests/test_issue_tire_rotation_trigger.py. Also covers issue #1273 (https://github.com/rtclauss/hass-config/issues/1273): empty best-effort action output is normalized once with an empty-mapping fallback before the trigger-based Tesla sensor reads the plan, preventing a transient unavailable state without changing planner decisions or private inputs. Public template and synthetic regression coverage only; no private values, markers, manifest targets, rendered-output handling, or live credentials change. specs/private_runtime_config.allium is intentionally not edited; covered by tests/test_issue_tesla_planner_waze_geocode.py."
     },
     {
       "spec": "specs/private_runtime_config.allium",
@@ -1276,6 +1276,587 @@
       ],
       "classification": "presence entity swap within existing private marker",
       "reason": "Issue #1223 (https://github.com/rtclauss/hass-config/issues/1223) / PR #1225 (https://github.com/rtclauss/hass-config/pull/1225) swaps device_tracker.bayesian_@@PRIVATE:presence_person_slug@@_home for binary_sensor.bayesian_@@PRIVATE:presence_person_slug@@_home using the same existing presence_person_slug marker. No new @@PRIVATE markers, mapping keys, manifest entries, renderer targets, rendered-output handling, synthetic fixtures, or ignore rules change. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/light.yaml.tmpl"
+      ],
+      "classification": "native light-group command deduplication",
+      "reason": "Issue #923 (https://github.com/rtclauss/hass-config/issues/923): the live lights_off_except trace sent both native group targets and every group member. Remove only native groups whose direct members are already selected, preserving exclusions, retries, opaque groups and member coverage. No private markers, values, renderer, manifest, or deployment contract changes. The privacy spec remains unchanged; rendered-template coverage is in tests/test_lights_off_group_fanout.py."
+    },
+    {
+      "spec": "specs/diffusers.allium",
+      "implementation_paths": [
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*- alias: \"Lock adaptive lighting manual control to protect the 3-minute wake ramp\"",
+        "+*- alias: \"Lock adaptive lighting manual control to protect the 5-minute wake ramp\"",
+        "-*- alias: \"Lock bed strip manual control to protect the 3-minute wake ramp\"",
+        "+*- alias: \"Lock bed strip manual control to protect the 5-minute wake ramp\"",
+        "-*# target before the 180s apply below lands (issue #1210). Keep",
+        "+*# target before the 300s apply below lands (issue #1210). Keep",
+        "-*- alias: \"Apply the daytime adaptive target to the owner suite lamps over three minutes\"",
+        "+*- alias: \"Apply the daytime adaptive target to the owner suite lamps over five minutes\"",
+        "-*transition: 180",
+        "+*transition: 300",
+        "-*- alias: \"Ramp the bed strip to its capped adaptive daytime target over three minutes\"",
+        "+*- alias: \"Ramp the bed strip to its capped adaptive daytime target over five minutes\"",
+        "-*seconds: 180",
+        "+*seconds: 300"
+      ],
+      "classification": "non-diffuser wake-ramp change",
+      "reason": "Issue #1217 (https://github.com/rtclauss/hass-config/issues/1217): the owner-approved wake light fade goes from 3 to 5 minutes (morning_light_ramp_duration in specs/alarm_wakeup.allium is updated in the same change). Only the owner-suite lamp/bed-strip transition and manual-control hold change; diffuser sleep/wake participation, afternoon fallback, and oil-replacement reminders are unchanged. specs/diffusers.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*- alias: \"Lock adaptive lighting manual control to protect the 3-minute wake ramp\"",
+        "+*- alias: \"Lock adaptive lighting manual control to protect the 5-minute wake ramp\"",
+        "-*- alias: \"Lock bed strip manual control to protect the 3-minute wake ramp\"",
+        "+*- alias: \"Lock bed strip manual control to protect the 5-minute wake ramp\"",
+        "-*# target before the 180s apply below lands (issue #1210). Keep",
+        "+*# target before the 300s apply below lands (issue #1210). Keep",
+        "-*- alias: \"Apply the daytime adaptive target to the owner suite lamps over three minutes\"",
+        "+*- alias: \"Apply the daytime adaptive target to the owner suite lamps over five minutes\"",
+        "-*transition: 180",
+        "+*transition: 300",
+        "-*- alias: \"Ramp the bed strip to its capped adaptive daytime target over three minutes\"",
+        "+*- alias: \"Ramp the bed strip to its capped adaptive daytime target over five minutes\"",
+        "-*seconds: 180",
+        "+*seconds: 300"
+      ],
+      "classification": "non-privacy behavior change",
+      "reason": "Issue #1217 (https://github.com/rtclauss/hass-config/issues/1217): wake light fade duration change only. No @@PRIVATE markers, private values, manifest entries, renderer targets, rendered-output handling, or live credentials change. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/alerts.yaml.tmpl",
+        "private_templates/car.yaml.tmpl",
+        "private_templates/climate.yaml.tmpl",
+        "private_templates/curling.yaml.tmpl",
+        "private_templates/desk.yaml.tmpl",
+        "private_templates/flight_status.yaml.tmpl",
+        "private_templates/guest.yaml.tmpl",
+        "private_templates/light.yaml.tmpl",
+        "private_templates/media_player.yaml.tmpl",
+        "private_templates/plants.yaml.tmpl",
+        "private_templates/trips.yaml.tmpl",
+        "private_templates/utilities.yaml.tmpl",
+        "private_templates/water_softener.yaml.tmpl",
+        "private_templates/weather.yaml.tmpl",
+        "private_templates/workday.yaml.tmpl",
+        "private_templates/xiaomi_robot_vacuum.yaml.tmpl",
+        "private_templates/zone.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/alarm_wakeup.allium",
+      "implementation_paths": [
+        "private_templates/media_player.yaml.tmpl",
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/alarm_wakeup.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/night_routines.allium",
+      "implementation_paths": [
+        "packages/tv.yaml",
+        "private_templates/media_player.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/night_routines.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/z2m_lifecycle.allium",
+      "implementation_paths": [
+        "packages/z2m_lifecycle.yaml"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/z2m_lifecycle.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/tv_watching.allium",
+      "implementation_paths": [
+        "packages/tv.yaml"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/tv_watching.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/diffusers.allium",
+      "implementation_paths": [
+        "packages/diffusers.yaml",
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*description: \"*\""
+      ],
+      "classification": "documentation-only description field",
+      "reason": "PR #1235 (https://github.com/rtclauss/hass-config/pull/1235) adds a description: line to each automation and script so the generated catalog (docs/automations_and_scripts.md) can list it. Only added description lines are allowed; no trigger, condition, action, or private-marker changes. specs/diffusers.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        ".gitignore"
+      ],
+      "allowed_changed_line_patterns": [
+        "+!custom_components/smartcat/*",
+        "+custom_components/smartcat/**/__pycache__/",
+        "+!tests/smartcat_ha/*",
+        "+# Smart Cat is written for this house*"
+      ],
+      "classification": "track hand-written Smart Cat code",
+      "reason": "PR #1249 (https://github.com/rtclauss/hass-config/pull/1249, issue #1248) re-includes the hand-written custom_components/smartcat/ integration and its tests/smartcat_ha/ tests. Only added Smart Cat allow lines and its bytecode ignore are allowed; no private file, rendered output, or secret pattern is un-ignored. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        ".gitignore",
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+!appdaemon/apps/coffee_station.py",
+        "+",
+        "+coffee_station:",
+        "+  module: coffee_station",
+        "+  class: CoffeeStation",
+        "+  # Smart coffee station: one authoritative state machine for the kitchen",
+        "+  # Moccamaster. Arm with RODRET ON (one-time authorization), brew once when",
+        "+  # you actually get out of bed in the morning window. See",
+        "+  # docs/coffee_station.md before changing anything here; packages/coffee.yaml",
+        "+  # holds the helpers and the AppDaemon-independent stop/watchdog paths.",
+        "+  # Entity IDs assume the commissioning renames in that doc.",
+        "+  switch_entity: switch.coffee_maker",
+        "+  power_entity: sensor.coffee_maker_power",
+        "+  energy_entity: sensor.coffee_maker_energy",
+        "+  # Voltage reports continuously and proves the plug is alive even while the",
+        "+  # power reading sits unchanged at 0 W.",
+        "+  liveness_entities:",
+        "+    - sensor.coffee_maker_voltage",
+        "+  power_on_behavior_entity: select.coffee_maker_power_on_behavior",
+        "+  enforce_power_on_behavior: true",
+        "+  remote_action_entity: sensor.coffee_station_remote_action",
+        "+  bed_entity: input_boolean.master_bed_occupancy",
+        "+  bed_health_entities:",
+        "+    - binary_sensor.bayesian_bed_occupancy",
+        "+    - binary_sensor.bed_presence_2d0670_bed_occupied_either",
+        "+  presence_entity: binary_sensor.bayesian_@@PRIVATE:presence_person_slug@@_home",
+        "+  vacation_entities:",
+        "+    - binary_sensor.planned_vacation_calendar",
+        "+    - input_boolean.trip",
+        "+  notify_service: notify/all",
+        "+  dashboard_url: /db-coffee/coffee",
+        "+  # feedback_light: light.kitchen_sink   # optional short flash on arm/ready",
+        "+  arm_button: input_button.coffee_arm",
+        "+  brew_now_button: input_button.coffee_brew_now",
+        "+  stop_button: input_button.coffee_stop",
+        "+  acknowledge_button: input_button.coffee_acknowledge_fault",
+        "+  reset_maintenance_button: input_button.coffee_reset_maintenance",
+        "+  total_brews_counter: counter.coffee_total_brews",
+        "+  brews_since_descale_counter: counter.coffee_brews_since_descale",
+        "+  failed_brews_counter: counter.coffee_failed_brews",
+        "+  last_brew_entity: input_datetime.coffee_last_brew",
+        "+  last_descale_entity: input_datetime.coffee_last_descale",
+        "+  last_brew_duration_entity: input_number.coffee_last_brew_duration",
+        "+  last_brew_energy_entity: input_number.coffee_last_brew_energy",
+        "+  last_brew_peak_power_entity: input_number.coffee_last_brew_peak_power",
+        "+  # Wake-up detection (America/Chicago; Monday=0).",
+        "+  time_zone: America/Chicago",
+        "+  weekday_window: [\"05:00\", \"11:00\"]",
+        "+  weekend_window: [\"05:00\", \"11:00\"]",
+        "+  weekend_days: [5, 6]",
+        "+  vacancy_debounce_s: 300",
+        "+  min_prior_occupancy_s: 3600",
+        "+  max_arming_s: 64800",
+        "+  max_auto_brews: 1",
+        "+  # Brewing profile and PROVISIONAL power thresholds - calibrate them against",
+        "+  # a real brew trace before trusting them (docs/coffee_station.md).",
+        "+  profile: thermal_carafe",
+        "+  heating_threshold_w: 500",
+        "+  idle_threshold_w: 5",
+        "+  startup_timeout_s: 30",
+        "+  heating_confirm_s: 10",
+        "+  completion_debounce_s: 30",
+        "+  drainage_s: 90",
+        "+  max_energized_s: 720",
+        "+  short_brew_s: 90            # KBGT minimum recommended brew (4 cups) heats ~2 min",
+        "+  typical_heating_s: 300       # KBGT: full carafe in 4-6 min (owner manual)",
+        "+  telemetry_stale_s: 120       # voltage reports ~every 84 s (median); calibrate from a brew",
+        "+  liveness_max_age_s: 1800",
+        "+  shutdown_confirm_s: 15",
+        "+  shutdown_retries: 3          # ~60 s before the critical alert (Eve power can lag OnOff)",
+        "+  # A plug switched on outside the station (Eve app, Siri, Home, its button)",
+        "+  # is switched straight back off. supervise_if_home lets it run supervised",
+        "+  # but bypasses one-time arming - opt in only deliberately.",
+        "+  manual_activation_policy: shutoff",
+        "+  stop_brew_when_away: true",
+        "+  # Descale interval from the Moccamaster owner manual: every 100 cycles or",
+        "+  # at least every three months (shorten for hard water).",
+        "+  descale_brews: 100",
+        "+  descale_days: 90"
+      ],
+      "classification": "public app allow-line and non-private app config",
+      "reason": "Issue #1256 (https://github.com/rtclauss/hass-config/issues/1256), PR #1257 (https://github.com/rtclauss/hass-config/pull/1257): re-includes the hand-written appdaemon/apps/coffee_station.py in .gitignore (one added allow line) and appends the coffee_station app block to the apps template. The block's only private value, the presence entity, uses the existing @@PRIVATE:presence_person_slug@@ marker; every other value is a public entity id, helper, threshold or the shared notify.all service. No manifest entries, private values, renderer behavior, or rendered-output handling change. Only these exact added lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/desk.yaml.tmpl",
+        "private_templates/weather.yaml.tmpl"
+      ],
+      "classification": "non-privacy automation consolidation and alert-delivery fix",
+      "reason": "PR #1264 (https://github.com/rtclauss/hass-config/pull/1264, issue #1259) consolidates the seven Uplift desk automations into one priority-ordered uplift_desk_policy automation, and merges the NWS tornado/generic/legacy-Pushbullet pushes into one notify_weather_alert on notify.all that pushes every new alert ID (Codex P1s on #1264). No new @@PRIVATE placeholder keys are added (only the existing owner_person_slug and presence_person_slug are reused); three mobile_notify_service_01/02 uses are removed; no literal private value, rendered output, or secret is introduced. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+  # Guests present: anyone may start a supervised brew without arming",
+        "+  # (plug button, Home, dashboard, hold ON), even with the owner away.",
+        "+  guest_entities:",
+        "+    - input_boolean.guest_mode",
+        "+    - input_boolean.trip_guest_visit_active",
+        "+  # Arming survives restarts under the safe-recovery rules in",
+        "+  # docs/coffee_station.md; a restore never brews by itself.",
+        "+  persist_arming: true",
+        "+  # A brief plug/telemetry outage (Matter blips, reboots) does not cancel",
+        "+  # an arming unless it lasts this long; brewing stays blocked meanwhile.",
+        "+  unavailable_grace_s: 300"
+      ],
+      "classification": "non-private app config",
+      "reason": "Issue #1256 (https://github.com/rtclauss/hass-config/issues/1256), PR #1269 (https://github.com/rtclauss/hass-config/pull/1269): adds the coffee_station guest_entities list (input_boolean.guest_mode, input_boolean.trip_guest_visit_active) so guests may start a supervised brew without arming, and persist_arming/startup_grace_s so arming survives restarts under safe-recovery rules (owner requests 2026-11-28). Public helper entity ids and numeric settings only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact added lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-  startup_timeout_s: 30",
+        "+  # Calibrated from the 2026-11-29 brew trace: the Eve plug reports power",
+        "+  # only every ~60 s (even a 1370 W -> 0 W drop), heating is ~1370 W / 11.5 A",
+        "+  # for ~6 min, and the basket drips ~2-3 min after the element stops.",
+        "+  startup_timeout_s: 120         # first power report seen ~77 s after switch-on",
+        "-  drainage_s: 90",
+        "+  drainage_s: 150",
+        "-  telemetry_stale_s: 120       # voltage reports ~every 84 s (median); calibrate from a brew",
+        "+  telemetry_stale_s: 150       # > two missed 60 s power reports",
+        "+  # Owner override: a plug-on from the Home Assistant UI/app/API (an HA user",
+        "+  # in the state context) runs as a supervised brew without arming.",
+        "+  allow_ui_override: true"
+      ],
+      "classification": "non-private app config",
+      "reason": "Issue #1256 (https://github.com/rtclauss/hass-config/issues/1256): coffee_station calibration from the 2026-11-29 brew trace (startup_timeout_s 120, telemetry_stale_s 150, drainage_s 150, because the Eve plug reports power only every ~60 s) and the owner-requested allow_ui_override setting. Numeric settings, comments and a boolean only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact changed lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "scripts/render_private_config.py"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*from collections.abc import Mapping",
+        "+*import hashlib",
+        "-*def render_all(",
+        "-*root: Path, manifest: Path, values_path: Path, *,",
+        "-*check: bool = False, validate: bool = False, missing_only: bool = False,",
+        "-*) -> int:",
+        "-*\"\"\"Validate and render every target; return the number of files checked.\"\"\"",
+        "+*def _prepare(root: Path, manifest: Path, values_path: Path) -> list[tuple[Path, str]]:",
+        "+*\"\"\"Validate every target and return each output with its rendered text.\"\"\"",
+        "+*return prepared",
+        "+",
+        "+*def _write_atomic(output: Path, rendered: str) -> None:",
+        "+*output.parent.mkdir(parents=True, exist_ok=True)",
+        "+*descriptor, temporary = tempfile.mkstemp(prefix=\".privacy-render-\", dir=output.parent)",
+        "+*try:",
+        "+*with os.fdopen(descriptor, \"w\", encoding=\"utf-8\") as handle:",
+        "+*handle.write(rendered)",
+        "+*handle.flush()",
+        "+*os.fsync(handle.fileno())",
+        "+*os.chmod(temporary, 0o600)",
+        "+*os.replace(temporary, output)",
+        "+*finally:",
+        "+*if os.path.exists(temporary):",
+        "+*os.unlink(temporary)",
+        "+*def _digest(text: str) -> str:",
+        "+*return hashlib.sha256(text.encode(\"utf-8\")).hexdigest()",
+        "+*def render_all(",
+        "+*root: Path, manifest: Path, values_path: Path, *,",
+        "+*check: bool = False, validate: bool = False, missing_only: bool = False,",
+        "+*) -> int:",
+        "+*\"\"\"Validate and render every target; return the number of files checked.\"\"\"",
+        "+*prepared = _prepare(root, manifest, values_path)",
+        "-*output.parent.mkdir(parents=True, exist_ok=True)",
+        "-*descriptor, temporary = tempfile.mkstemp(prefix=\".privacy-render-\", dir=output.parent)",
+        "-*try:",
+        "-*with os.fdopen(descriptor, \"w\", encoding=\"utf-8\") as handle:",
+        "-*handle.write(rendered)",
+        "-*handle.flush()",
+        "-*os.fsync(handle.fileno())",
+        "-*os.chmod(temporary, 0o600)",
+        "-*os.replace(temporary, output)",
+        "-*finally:",
+        "-*if os.path.exists(temporary):",
+        "-*os.unlink(temporary)",
+        "+*_write_atomic(output, rendered)",
+        "+*def refresh_synthetic(",
+        "+*root: Path, manifest: Path, values_path: Path, known: Mapping[str, str],",
+        "+*) -> tuple[dict[str, str], list[str]]:",
+        "+*\"\"\"Keep synthetic test renders current without touching other outputs.",
+        "+*``known`` maps each output path to the SHA-256 of the content this function",
+        "+*last wrote there. Missing outputs are rendered. An existing output is",
+        "+*replaced only while its content still has its recorded hash, so real",
+        "+*renders and hand edits are never overwritten. An unrecorded output that",
+        "+*already equals the render is adopted. Returns the updated record and the",
+        "+*outputs left in place that differ from the render.",
+        "+*\"\"\"",
+        "+*record: dict[str, str] = {}",
+        "+*foreign: list[str] = []",
+        "+*for output, rendered in _prepare(root, manifest, values_path):",
+        "+*relative = output.relative_to(root.resolve()).as_posix()",
+        "+*wanted = _digest(rendered)",
+        "+*if output.is_file():",
+        "+*current = _digest(output.read_text(encoding=\"utf-8\"))",
+        "+*if current == wanted:",
+        "+*record[relative] = wanted",
+        "+*continue",
+        "+*if known.get(relative) != current:",
+        "+*foreign.append(relative)",
+        "+*return record, foreign"
+      ],
+      "classification": "contract-preserving synthetic test-render refresh",
+      "reason": "Issue #1270 (https://github.com/rtclauss/hass-config/issues/1270): the pytest session kept stale synthetic renders after a template change because it rendered with missing_only=True. render_all is split into _prepare (validate every target before any write) and _write_atomic (owner-only atomic replace) with unchanged behavior, and refresh_synthetic re-renders an existing output only when its content still has the SHA-256 recorded when the test session last wrote it there. Real renders from .private-runtime-config/values.json and hand edits are never replaced, which keeps SyntheticPublicExamples, ValidateBeforeWriting, OwnerOnlyAtomicReplacement and the read-only validate/check modes intact (tests/test_render_private_config.py). specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/alerts.yaml.tmpl",
+        "private_templates/climate.yaml.tmpl",
+        "private_templates/guest.yaml.tmpl",
+        "private_templates/media_player.yaml.tmpl",
+        "private_templates/plants.yaml.tmpl",
+        "private_templates/utilities.yaml.tmpl",
+        "private_templates/water_softener.yaml.tmpl",
+        "private_templates/workday.yaml.tmpl",
+        "private_templates/xiaomi_robot_vacuum.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*# Closes the water main (packages/notification_actions.yaml).",
+        "+*# Restoring water stays a deliberate tap in the valve dialog.",
+        "+*- action: NOTIFY_SHUT_OFF_WATER",
+        "+*title: Shut off water",
+        "+*activationMode: background",
+        "+*authenticationRequired: false",
+        "+*destructive: true",
+        "+*url: \"/?more-info-entity-id={{ trigger.from_state.entity_id }}\"",
+        "+*clickAction: \"/?more-info-entity-id={{ trigger.from_state.entity_id }}\"",
+        "+*# Tap opens the live camera the snapshot came from.",
+        "+*url: >-",
+        "+*/?more-info-entity-id={{ 'camera.tikiroomcamera'",
+        "+*if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'",
+        "+*else 'camera.livingroomcamera' }}",
+        "+*clickAction: >-",
+        "+*url: \"/?more-info-entity-id=input_number.air_filters_at_home\"",
+        "+*clickAction: \"/?more-info-entity-id=input_number.air_filters_at_home\"",
+        "+*url: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/climate\"",
+        "+*clickAction: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/climate\"",
+        "+*- action: URI",
+        "+*title: Open windows",
+        "+*uri: \"/?more-info-entity-id=binary_sensor.any_window_open\"",
+        "+*title: Thermostat",
+        "+*uri: \"/?more-info-entity-id=climate.my_ecobee\"",
+        "+*data:",
+        "+*url: \"/?more-info-entity-id=input_boolean.guest_mode\"",
+        "+*clickAction: \"/?more-info-entity-id=input_boolean.guest_mode\"",
+        "+*# Tap opens the speaker's device page (its integration, entities, and logbook).",
+        "+*url: &sonos_device_url >-",
+        "+*{{ ('/config/devices/device/' ~ device_id(trigger.entity_id))",
+        "+*if device_id(trigger.entity_id) else '/?more-info-entity-id=' ~ trigger.entity_id }}",
+        "+*clickAction: *sonos_device_url",
+        "+*actions:",
+        "+*title: Speakers",
+        "+*uri: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/media-players\"",
+        "+*clickAction: \"/@@PRIVATE:owner_dashboard_slug@@-new-mushroom/plants\"",
+        "+*url: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/energy\"",
+        "+*clickAction: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/energy\"",
+        "+*title: Energy dashboard",
+        "+*uri: \"/energy\"",
+        "+*url: \"/?more-info-entity-id=switch.basement_water_shutoff\"",
+        "+*clickAction: \"/?more-info-entity-id=switch.basement_water_shutoff\"",
+        "+*data: &garbage_destination",
+        "+*url: \"/?more-info-entity-id=sensor.garbage_pickup_date\"",
+        "+*clickAction: \"/?more-info-entity-id=sensor.garbage_pickup_date\"",
+        "+*data: *garbage_destination",
+        "+*url: \"/?more-info-entity-id=input_number.bags_of_salt_at_home\"",
+        "+*clickAction: \"/?more-info-entity-id=input_number.bags_of_salt_at_home\"",
+        "+*url: \"/?more-info-entity-id=sensor.@@PRIVATE:presence_person_slug@@_place_place_name\"",
+        "+*clickAction: \"/?more-info-entity-id=sensor.@@PRIVATE:presence_person_slug@@_place_place_name\"",
+        "+*clickAction: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/cleaning-v2\"",
+        "+*url: \"/?more-info-entity-id=vacuum.x40_ultra\"",
+        "+*clickAction: \"/?more-info-entity-id=vacuum.x40_ultra\""
+      ],
+      "classification": "notification routing payload",
+      "reason": "Owner request 2026-11-29 (PR #1278, https://github.com/rtclauss/hass-config/pull/1278): every phone notification sets url/clickAction to a relevant Home Assistant page or entity, and selected alerts gain URI status buttons or the shared safe-direction NOTIFY_* buttons handled in packages/notification_actions.yaml. Notification payload fields only; no trigger, condition, timing, device action, or @@PRIVATE marker semantics change. Only these exact changed lines are allowed. Existing @@PRIVATE dashboard and presence markers are reused; no new private keys, manifest entries, or renderer behavior."
+    },
+    {
+      "spec": "specs/alarm_wakeup.allium",
+      "implementation_paths": [
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*clickAction: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/climate\""
+      ],
+      "classification": "non-wakeup notification routing",
+      "reason": "Owner request 2026-11-29 (PR #1278, https://github.com/rtclauss/hass-config/pull/1278): every phone notification sets url/clickAction to a relevant Home Assistant page or entity, and selected alerts gain URI status buttons or the shared safe-direction NOTIFY_* buttons handled in packages/notification_actions.yaml. Notification payload fields only; no trigger, condition, timing, device action, or @@PRIVATE marker semantics change. Only these exact changed lines are allowed. The changed push is the arrive-at-work Ecobee notice, not alarm, wake-up, snooze, or morning audio."
+    },
+    {
+      "spec": "specs/diffusers.allium",
+      "implementation_paths": [
+        "packages/diffusers.yaml",
+        "packages/house_mode.yaml",
+        "private_templates/workday.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*url: \"/?more-info-entity-id=input_datetime.diffuser_oil_last_replaced\"",
+        "+*clickAction: \"/?more-info-entity-id=input_datetime.diffuser_oil_last_replaced\"",
+        "+*data:",
+        "+*notify_url:",
+        "+*description: >-",
+        "+*Page or entity the notify_message opens when tapped. Defaults to the",
+        "+*house mode.",
+        "+*example: /?more-info-entity-id=climate.my_ecobee",
+        "+*url: &house_transition_url >-",
+        "+*{{ notify_url if notify_url is defined and notify_url | string | trim != ''",
+        "+*else '/?more-info-entity-id=input_select.house_mode' }}",
+        "+*clickAction: *house_transition_url",
+        "+*tag: goodnight-integrity",
+        "+*# Tap opens the first control still in the wrong state.",
+        "+*url: &goodnight_url >-",
+        "+*/?more-info-entity-id={%- if states('lock.front_door_lock') != 'locked' -%}lock.front_door_lock",
+        "+*{%- elif states('cover.garage_door') not in ['closed', 'closing'] -%}cover.garage_door",
+        "+*{%- elif states('cover.owner_suite_blinds_ha') not in ['closed', 'closing'] -%}cover.owner_suite_blinds_ha",
+        "+*{%- else -%}climate.my_ecobee{%- endif -%}",
+        "+*clickAction: *goodnight_url",
+        "+*actions:",
+        "+*- action: NOTIFY_LOCK_FRONT_DOOR",
+        "+*title: Lock front door",
+        "+*activationMode: background",
+        "+*authenticationRequired: false",
+        "+*destructive: false",
+        "+*- action: NOTIFY_CLOSE_GARAGE",
+        "+*title: Close garage",
+        "+*clickAction: \"/@@PRIVATE:owner_person_slug@@-new-mushroom/climate\""
+      ],
+      "classification": "notification routing payload",
+      "reason": "Owner request 2026-11-29 (PR #1278, https://github.com/rtclauss/hass-config/pull/1278): every phone notification sets url/clickAction to a relevant Home Assistant page or entity, and selected alerts gain URI status buttons or the shared safe-direction NOTIFY_* buttons handled in packages/notification_actions.yaml. Notification payload fields only; no trigger, condition, timing, device action, or @@PRIVATE marker semantics change. Only these exact changed lines are allowed. The oil reminder keeps its Replaced action and latch; it and its acknowledgement now open input_datetime.diffuser_oil_last_replaced. house_transition gains an optional notify_url field and goodnight_integrity's exception push gains a destination and Lock/Close buttons; diffuser sleep/wake participation is unchanged."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/xiaomi_robot_vacuum.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*rewash/recharge) is done. Call this ONLY after confirming the run actually",
+        "+*rewash/recharge) is done. Exception: a mid-run auto-empty (auto-empty mode",
+        "+*high_frequency, seen from 2026-11-23) docks the robot as `docked` for",
+        "+*~15 s while task_status stays `cleaning`, then it resumes sweeping. So a",
+        "+*dock only ends the wait once it settles: task_status leaves `cleaning`",
+        "+*(it flips to `completed` within seconds of a real finish) or the dock",
+        "+*holds for 3 min (an arrival/dock-all return). If the robot leaves the",
+        "+*dock instead, keep waiting for the next dock. The 6 h budget covers the",
+        "+*whole run, not each leg. Call this ONLY after confirming the run actually",
+        "-*- wait_for_trigger:",
+        "-*- trigger: state",
+        "-*entity_id: vacuum.x40_ultra",
+        "-*to: \"docked\"",
+        "-*to: \"idle\"",
+        "-*to: \"error\"",
+        "-*timeout:",
+        "-*hours: 6",
+        "-*continue_on_timeout: true",
+        "+*- variables:",
+        "+*deadline_ts: \"{{ as_timestamp(now()) + 6 * 3600 }}\"",
+        "+*- repeat:",
+        "+*sequence:",
+        "+*- wait_template: \"{{ states('vacuum.x40_ultra') in ['docked', 'idle', 'error'] }}\"",
+        "+*timeout: \"{{ [deadline_ts | float(0) - as_timestamp(now()), 1] | max | int }}\"",
+        "+*continue_on_timeout: true",
+        "+*# Settle: a real finish (or an arrival/dock-all return) stays at rest;",
+        "+*# a mid-run auto-empty leaves the dock again with task_status still",
+        "+*# `cleaning`. Passes at once when task_status already left `cleaning`.",
+        "+*- if:",
+        "+*- condition: state",
+        "+*entity_id: vacuum.x40_ultra",
+        "+*state:",
+        "+*- \"docked\"",
+        "+*- \"idle\"",
+        "+*then:",
+        "+*- wait_template: >-",
+        "+*{{ states('vacuum.x40_ultra') not in ['docked', 'idle']",
+        "+*or states('sensor.x40_ultra_task_status') != 'cleaning' }}",
+        "+*timeout:",
+        "+*minutes: 3",
+        "+*until:",
+        "+*- condition: template",
+        "+*value_template: >-",
+        "+*{{ states('vacuum.x40_ultra') in ['docked', 'idle', 'error']",
+        "+*or as_timestamp(now()) >= deadline_ts | float(0) }}"
+      ],
+      "classification": "non-privacy vacuum dock-wait fix",
+      "reason": "Issue #1280 (https://github.com/rtclauss/hass-config/issues/1280), PR #1281 (https://github.com/rtclauss/hass-config/pull/1281): x40_ultra_wait_until_docked keeps waiting through mid-run auto-empty docks (a dock must settle: task_status leaves cleaning or the robot stays docked 3 min). No @@PRIVATE markers, private values, manifest entries, or rendered-output handling change; the template still renders through scripts/render_private_config.py with synthetic values in tests (tests/test_x40_wait_until_docked_settle.py). specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/weather.yaml.tmpl"
+      ],
+      "classification": "non-privacy REST startup fallback",
+      "reason": "Issue #1282 (https://github.com/rtclauss/hass-config/issues/1282), PR #1283 (https://github.com/rtclauss/hass-config/pull/1283): the vehicle precipitation REST resource_template now always renders a URL, falling back to a coordinate-less public Open-Meteo URL so the REST platform no longer aborts setup when the tracker and zone.home have no coordinates yet. It reuses the existing vehicle_entity_slug and appdaemon_location_source_02 markers only; no new @@PRIVATE keys, literal private values, placeholder coordinates, manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/z2m_lifecycle.allium",
+      "implementation_paths": [
+        "inventory.md"
+      ],
+      "classification": "inventory data refresh",
+      "reason": "Issue #1293 (https://github.com/rtclauss/hass-config/issues/1293), PR #1294 (https://github.com/rtclauss/hass-config/pull/1294): inventory.md counts and model rows are refreshed from the live Zigbee2MQTT database, and devices that are configured but not paired are listed. The decommission reconciliation rule text and the lifecycle behavior are unchanged, and no device was decommissioned. specs/z2m_lifecycle.allium is intentionally not edited."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "examples/private_values.example.json"
+      ],
+      "allowed_changed_line_patterns": [
+        "+*\"tesla_league_default_location\": \"Example *"
+      ],
+      "classification": "new synthetic private value",
+      "reason": "Issue #1297 (https://github.com/rtclauss/hass-config/issues/1297), PR #1298 (https://github.com/rtclauss/hass-config/pull/1298): adds the tesla_league_default_location key with a synthetic Example value, used by the new @@PRIVATE:tesla_league_default_location|json@@ marker in private_templates/car.yaml.tmpl. The real value lives only in the ignored private values file. No manifest entries, rendered outputs, or renderer behavior change. specs/private_runtime_config.allium is intentionally not edited."
     }
   ]
 }

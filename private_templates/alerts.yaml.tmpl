@@ -91,6 +91,7 @@ alarm_control_panel:
 automation:
   - id: water_leak_detected
     alias: water_leak_detected
+    description: "Notify everyone (persistent notification plus push) when any moisture sensor detects water, and clear the alert when the sensor dries out."
     trace:
       stored_traces: 10
     # Area targets follow replacement leak sensors without stale entity IDs.
@@ -133,6 +134,13 @@ automation:
                     url: "/?more-info-entity-id=switch.basement_water_shutoff"
                     clickAction: "/?more-info-entity-id=switch.basement_water_shutoff"
                     actions:
+                      # Closes the water main (packages/notification_actions.yaml).
+                      # Restoring water stays a deliberate tap in the valve dialog.
+                      - action: NOTIFY_SHUT_OFF_WATER
+                        title: Shut off water
+                        activationMode: background
+                        authenticationRequired: false
+                        destructive: true
                       - action: URI
                         title: Water controls
                         uri: "/?more-info-entity-id=switch.basement_water_shutoff"
@@ -158,12 +166,15 @@ automation:
                   # tag) so the record stays visible without a new interruption.
                   data:
                     tag: "wet-floor-{{ trigger.from_state.entity_id }}"
+                    url: "/?more-info-entity-id={{ trigger.from_state.entity_id }}"
+                    clickAction: "/?more-info-entity-id={{ trigger.from_state.entity_id }}"
                     alert_once: true
                     push:
                       interruption-level: passive
 
   - id: motion_detected_on_trip
     alias: motion_detected_on_trip
+    description: "While the alarm is armed away, treat an egress door/window opening or office occupancy as an intrusion: trigger the alarm and notify everyone."
     mode: restart
     trace:
       stored_traces: 10
@@ -282,6 +293,7 @@ automation:
           data: "{{ notify_data }}"
 
   - alias: send_pic_from_camera
+    description: "Push a live camera stream link to the owner's phone when tiki room or living room camera motion persists for five seconds."
     id: send_pic_from_camera
     # Sends a mobile notification with a camera snapshot when motion is detected.
     # Triggers on basement or living room motion sensors held for 5 seconds.
@@ -314,8 +326,18 @@ automation:
               {{ 'camera.tikiroomcamera'
                  if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
                  else 'camera.livingroomcamera' }}
+            # Tap opens the live camera the snapshot came from.
+            url: >-
+              /?more-info-entity-id={{ 'camera.tikiroomcamera'
+                 if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
+                 else 'camera.livingroomcamera' }}
+            clickAction: >-
+              /?more-info-entity-id={{ 'camera.tikiroomcamera'
+                 if trigger.entity_id == 'binary_sensor.tikiroomcam_motionsensor'
+                 else 'camera.livingroomcamera' }}
 
   - alias: arm_alarm
+    description: "Arm the alarm away, enable indoor camera motion detection, and mark the house unoccupied when the resident leaves home (skipped in guest mode)."
     id: arm_alarm
     trace:
       stored_traces: 10
@@ -351,6 +373,7 @@ automation:
             - input_boolean.house_unoccupied
 
   - alias: disarm_alarm
+    description: "Disarm the alarm, disable indoor camera motion detection, and clear the house-unoccupied flag when the resident returns home."
     id: disarm_alarm
     trace:
       stored_traces: 10

@@ -24,13 +24,18 @@ The planner sets the Tesla charge limit and scheduled departure behavior based o
 - `input_number.tesla_usable_range_mi` (reporting only; never changes the charge target)
 - `input_text.tesla_destination_coords_override`
 
-`binary_sensor.upcoming_trip_charging` is a **trigger-based** template sensor. On a schedule (HA start, every 15 minutes, and whenever `calendar.<private_owner_calendar>`, `calendar.curling`, or `binary_sensor.work_trip_today` changes) it:
+`binary_sensor.upcoming_trip_charging` is a **trigger-based** template sensor. On a schedule (HA start, every 15 minutes, and whenever `calendar.<private_owner_calendar>`, `calendar.curling`, `calendar.curling_thursday_league`, or `binary_sensor.work_trip_today` changes) it:
 
-1. Fetches every event in the next 24 hours from `calendar.<private_owner_calendar>` and `calendar.curling` via the `calendar.get_events` action (not each calendar entity's own single pinned "current event" attribute — see below), plus `binary_sensor.work_trip_today`'s own event.
+1. Fetches every event in the next 24 hours from `calendar.<private_owner_calendar>`, `calendar.curling`, and `calendar.curling_thursday_league` via the `calendar.get_events` action (not each calendar entity's own single pinned "current event" attribute — see below), plus `binary_sensor.work_trip_today`'s own event. Thursday league games are published without a location, so a league event with no location defaults to the league club's location from the private value `tesla_league_default_location`. Its first comma part names the club's zone, so it routes to that zone without geocoding. A league event that does carry a location keeps it.
 2. Drops any event that is all-day, in the past, outside the 24-hour horizon, or a flight/`nocharge` event (via the shared `skip_charging_event` macro, unchanged).
 3. Resolves each remaining candidate's `location` to a `lat,lon` pair (see [Coordinates, not addresses](#coordinates-not-addresses) below), then calls `waze_travel_time.get_travel_times` once per candidate, scoring it with a real drive distance/duration from home.
 4. Excludes any candidate closer than `input_number.tesla_local_trip_threshold_mi` (adjustable on the dashboard; recommended 10 mi) — a nearby errand is never treated as a "trip" worth preconditioning for.
 5. Of what's left ("qualifying" candidates), the **soonest** one drives departure timing/preconditioning (`entry`, `start_time`, `duration_min`), and the **furthest** one drives the charge limit (`distance_mi`, `furthest_entry`). If your day has a nearby dentist visit at 10am and a 100 mi loan closing at 1pm, the car preconditions for the 10am departure but charges to whatever the 100 mi trip needs.
+
+Best-effort calendar and routing actions can occasionally leave their result
+variable empty. The trigger-based sensor normalizes its final plan once into a
+mapping and falls back to an inactive empty plan, so an empty response cannot
+make `binary_sensor.upcoming_trip_charging` temporarily unavailable.
 
 This replaced an older design that read each calendar entity's own single "current event" attribute (`state_attr(calendar, 'start_time'/'message')`). HA calendar entities only ever expose *one* such event, and while a same-day **all-day** event is active (for example a recurring "Replace Contacts" reminder) it pins that attribute for the entire day — so a real timed event later that day (a 10am dentist appointment) was invisible to the planner. All-day events are now excluded from candidacy outright, and the full event list is enumerated instead of trusting that single pinned attribute.
 
@@ -44,6 +49,19 @@ Waze routes reliably by coordinate, but in November 2026 Waze blocked the addres
 
 - **Origin** comes from `zone.home`'s own `latitude`/`longitude`. It never needs geocoding.
 - **Destination** is geocoded from the calendar event's `location` via `rest_command.geocode_address` (Nominatim, `format=jsonv2&limit=1`) with a contactable `User-Agent`, as Nominatim's usage policy requires. The error case is a JSON *mapping* and a no-match is an empty list, so the parser requires a non-mapping, non-empty sequence before indexing the first result.
+- **Known places use their Home Assistant zone.** Every zone except `zone.home` is a possible destination, matched by its friendly name or object id (lowercased, punctuation dropped). For a located event the destination is resolved in this order:
+  1. `input_text.tesla_destination_coords_override` (soonest located event only, see below)
+  2. a zone the **location names**: one whole line or comma part equals a zone name, as in `St Paul Curling Club\n470 Selby Ave…`. This is whole-part equality, not substring, so `Mayo Clinic, Rochester MN` still geocodes to the clinic rather than the Rochester zone's center.
+  3. the address cache / Nominatim geocoder, with the place-name fallbacks below
+  4. only if the address could not be found, a zone the **title points at** with `to <zone>` or `at <zone>` (`Drive to parents`). A bare word match is deliberately not enough. Titles like `Work trip to Chicago` or `Dinner with parents at Olive Garden` must not pin a drive to `zone.work` or `zone.parents`.
+
+  A zone is routed to its center, which is fine for picking a charge tier even for a wide zone. Zone-derived coordinates are never cached, so editing a zone takes effect on the next recompute. An event with **no** location is still not a trip, even if its title names a zone.
+- Calendar locations often **lead with a place name**. Apple Calendar writes a contact or venue as `Name\nStreet\nCity ST ZIP`, and Google uses `Venue, 123 Main St, City, ST ZIP`. Nominatim returns an empty list (not an error) for a free-form query that starts with a name it does not know, so a real out-of-town drive used to come back "travel time unavailable" and plan as a degraded 0 mi / 60 min trip. The planner now tries up to three queries, stopping at the first hit, spaced 1 s apart for Nominatim's rate limit:
+  1. the whole location
+  2. from the first part that starts with a digit (the street)
+  3. that street without its house number. Rural house numbers are often missing from OpenStreetMap, and street + town is close enough to pick a charge tier.
+
+  The cache key stays the original location string, so a resolved location is still looked up once. An unresolved one costs up to three requests per 15-minute recompute instead of one.
 - Resolved coordinates are cached in `binary_sensor.upcoming_trip_charging`'s own `geo_cache` attribute and carried forward across recomputes, so the same event is not re-geocoded every 15 minutes. The cache is pruned each cycle to the addresses still in the 24-hour window.
 - `input_text.tesla_destination_coords_override` is the manual escape hatch. Set it to `lat,lon` and it wins outright for the **soonest candidate that has a location** — deliberately scoped that way so one entry stays unambiguous when several located events share the window. An override is **never written into `geo_cache`**, so clearing or correcting it restores real geocoding on the next recompute instead of leaving a stale pin that a later event at the same address would inherit.
 
@@ -155,6 +173,10 @@ At `parents`, `OCC`, and `SPCC`, the planner is currently hands-off. Those locat
 This is the explicit max-range override surfaced on the Tesla dashboard.
 
 When it is on, the planner pins the charge limit to `100%`.
+
+At `home` the planner is the **only** writer of the charge limit. `automation.set_charging_rate` (the override's dashboard/notification plumbing) used to write a hardcoded `100%`/`80%` as well. Turning the override off then started both automations at once: the planner set the alarm-tier target (for example `85%`), and a second later `set_charging_rate` overwrote it with `80%`. Now `set_charging_rate` only toggles the boolean from the `MAX_RANGE`/`NORMAL_RANGE` notification actions, and writes the limit directly only when `device_tracker.<private_vehicle_tracker>` is **not** `home`. The planner never runs away from home, so that path keeps the override working on a trip.
+
+The override does not turn itself off when a trip ends. Its only automatic clear is the night-arrival path in `packages/zone.yaml`. Otherwise it stays on, and every nightly `21:35` planner run re-pins `100%` until someone turns it off.
 
 ## Outputs
 

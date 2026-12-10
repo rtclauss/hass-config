@@ -138,6 +138,7 @@ alarm_control_panel: []
 ########################
 automation:
   - alias: "ADSB: Refresh REST lookups when closest aircraft HEX changes"
+    description: "Refresh the ADS-B route, routeset, and photo REST lookups whenever the closest overhead aircraft changes, so the dashboard never shows details for the previous plane."
     id: adsb_refresh_rest_on_hex_change
     mode: restart
     trace:
@@ -641,7 +642,11 @@ template:
                 {% set csu = cs | upper %}
                 {% if csu.startswith('N') or csu.startswith('C') or csu.startswith('G') or csu.startswith('D') %}
                   {{ false }}
-                {% elif r and r.flightroute is defined and r.flightroute.airline is defined and (r.flightroute.airline.name | default('') | trim) != '' %}
+                {% elif r and r.flightroute is defined
+                  and r.flightroute.airline is defined
+                  and r.flightroute.airline is not none
+                  and r.flightroute.airline.name is defined
+                  and (r.flightroute.airline.name | trim) != '' %}
                   {{ true }}
                 {% else %}
                   {{ false }}
@@ -706,7 +711,10 @@ template:
             {% else %}
               {% set r = state_attr('sensor.closest_aircraft_route_raw','response') %}
               {{ r.flightroute.airline.name
-                if r and r.flightroute is defined and r.flightroute.airline is defined
+                if r and r.flightroute is defined
+                  and r.flightroute.airline is defined
+                  and r.flightroute.airline is not none
+                  and r.flightroute.airline.name is defined
                 else none }}
             {% endif %}
           source: >-

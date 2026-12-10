@@ -99,6 +99,7 @@ homeassistant:
 automation:
   - id: christmas_lights_off
     alias: christmas_lights_off
+    description: "Turn off the Christmas tree lights at midnight or when the owner-suite lamps turn off during the Christmas season."
     trace:
       stored_traces: 10
     trigger:
@@ -131,9 +132,18 @@ automation:
               - action: notify.all
                 data:
                   message: Turning off Christmas Tree.
+                  data:
+                    # The tree is seasonal and often unregistered: open whichever
+                    # of its entities Home Assistant reports, else the power script.
+                    url: &christmas_tree_url >-
+                      /?more-info-entity-id={{ 'switch.christmas_tree' if has_value('switch.christmas_tree')
+                         else 'light.christmas_lights' if has_value('light.christmas_lights')
+                         else 'script.set_christmas_tree_power' }}
+                    clickAction: *christmas_tree_url
 
   - id: reset_after_holiday
     alias: reset_after_holiday
+    description: "Restore the normal front-porch lighting scene at sunrise after holiday light displays."
     trace:
       stored_traces: 10
     trigger:
@@ -152,6 +162,7 @@ automation:
 
   - id: outdoor_holiday_light_loop
     alias: outdoor_holiday_light_loop
+    description: "Run the outdoor holiday light display from just before sunset until sunrise on active holidays, rotating the holiday scene every minute and powering the Christmas tree in season."
     trace:
       stored_traces: 10
     trigger:
@@ -195,6 +206,9 @@ automation:
                 data:
                   title: Holiday lighting
                   message: "{{ state_attr('sensor.active_outdoor_holiday', 'notification_message') }}"
+                  data:
+                    url: "/?more-info-entity-id=sensor.active_outdoor_holiday"
+                    clickAction: "/?more-info-entity-id=sensor.active_outdoor_holiday"
       - choose:
           - conditions:
               - condition: trigger
@@ -209,9 +223,14 @@ automation:
               - action: notify.all
                 data:
                   message: Turning on Christmas Tree.
+                  data:
+                    url: *christmas_tree_url
+                    clickAction: *christmas_tree_url
       - action: script.apply_outdoor_holiday_scene
         data:
           holiday_key: "{{ states('sensor.active_outdoor_holiday') | trim }}"
+          # Only the minute tick is a rotation; sunset/startup always repaint.
+          rotate: "{{ trigger.id == 'rotate' }}"
 
 ########################
 # Binary Sensors
@@ -454,6 +473,7 @@ script:
   # keep going if one call fails.
   set_christmas_tree_power:
     alias: Set Christmas tree power
+    description: "Turn the seasonal Christmas tree and light string on or off, acting only on entities Home Assistant currently reports and continuing past failures."
     mode: queued
     max: 5
     trace:
@@ -483,6 +503,7 @@ script:
                 entity_id: "{{ repeat.item.entity_id }}"
 
   turn_off_christmas_lights:
+    description: "Turn off the Christmas tree lights."
     trace:
       stored_traces: 10
     sequence:
@@ -491,6 +512,7 @@ script:
           power: "off"
 
   apply_outdoor_holiday_scene:
+    description: "Apply the outdoor light scene for the given holiday key."
     mode: queued
     trace:
       stored_traces: 10
@@ -498,6 +520,15 @@ script:
       holiday_key:
         description: Holiday key from sensor.active_outdoor_holiday.
         example: burns_night
+      rotate:
+        description: >-
+          True for the per-minute rotation tick. Rotation ticks only send Zigbee
+          commands when the scene position changes, and hold the current scene
+          overnight (after midnight until sunrise, or while the house is in bed)
+          so the outdoor lights stay on without flooding the mesh.
+        default: false
+        selector:
+          boolean: {}
     sequence:
       - variables:
           # Keep palette metadata in JSON so pytest can validate the scene engine
@@ -518,7 +549,7 @@ script:
             {
               "christmas_season": {
                 "label": "Christmas Season",
-                "cadence_minutes": 1,
+                "cadence_minutes": 5,
                 "transition_seconds": 30,
                 "scene_count": 4,
                 "target_behaviors": {
@@ -1191,9 +1222,23 @@ script:
               {% endif %}
             {% endif %}
             {{ ns.entities }}
+          is_rotation_tick: "{{ rotate in [true, 'true', 'True', 'on'] }}"
+          # Hold one static scene overnight: nobody is watching, and every
+          # rotation is a burst of unicasts to weakly-linked outdoor bulbs that
+          # contributed to Zigbee adapter buffer exhaustion (2026-12-09). The
+          # Hogmanay pre-midnight countdown window keeps rotating.
+          overnight_hold: >-
+            {{ is_state('input_select.house_mode', 'in_bed')
+               or (is_state('sun.sun', 'below_horizon') and now().hour < 12) }}
       - condition: template
         value_template: >-
           {{ holiday is mapping and (scene_count | int) > 0 and (scene_entities | count) > 0 }}
+      - alias: "Rotation ticks only send when the scene changes and not overnight"
+        condition: template
+        value_template: >-
+          {{ not is_rotation_tick
+             or (fast_window_active in [true, 'true', 'True', 'on'])
+             or ((now().minute % (cadence_minutes | int)) == 0 and not overnight_hold) }}
       - action: scene.apply
         data:
           transition: "{{ holiday.transition_seconds | default(40) | int }}"
@@ -1204,8 +1249,12 @@ script:
 ########################
 template:
   - binary_sensor:
+      # unique_id must stay `christmas_season`: it re-claims the original
+      # registry entry. Without it HA creates binary_sensor.christmas_season_2
+      # and every consumer of binary_sensor.christmas_season reads unavailable.
       - default_entity_id: binary_sensor.christmas_season
-        state: '{{ now().strftime("%m") |int in [12] }}'
+        unique_id: christmas_season
+        state: "{{ now().month == 12 }}"
         name: christmas_season
 
       - name: st_andrews_day

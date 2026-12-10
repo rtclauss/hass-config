@@ -123,16 +123,18 @@ def test_configured_battery_rows_cover_live_battery_devices() -> None:
         ("Aqara", "Motion Sensor (RTCGQ11LM)"): ("6", "CR2450", "1"),
         ("Aqara", "Motion and Light Sensor P2"): ("1", "CR2450", "1"),
         ("Aqara", "Cube Controller (MKZQ01LM / MFKZQ01LM)"): ("1", "CR2450", "1"),
-        ("Aqara", "Temperature and Humidity Sensor (WSDCGQ11LM)"): ("8", "CR2032", "1"),
+        ("Aqara", "Temperature and Humidity Sensor (WSDCGQ11LM)"): ("9", "CR2032", "1"),
         ("Aqara", "Vibration Sensor (DJT11LM)"): ("1", "CR2032", "1"),
         ("Aqara", "Water Leak Sensor (SJCGQ11LM)"): ("1", "CR2032", "1"),
         ("Aqara", "Door and Window Sensor (MCCGQ11LM)"): ("6", "CR1632", "1"),
         ("Xiaomi", "Mi Wireless Switch (WXKG01LM)"): ("1", "CR2032", "1"),
-        ("IKEA", "PARASOLL door/window sensor"): ("20", "AAA", "1"),
+        ("IKEA", "PARASOLL door/window sensor"): ("18", "AAA", "1"),
         ("IKEA", "RODRET wireless dimmer"): ("1", "AAA", "1"),
-        ("IKEA", "SOMRIG shortcut button"): ("2", "AAA", "1"),
+        ("IKEA", "SOMRIG shortcut button"): ("1", "AAA", "1"),
         ("IKEA", "TRADFRI remote control"): ("2", "CR2032", "1"),
-        ("IKEA", "SYMFONISK sound remote, gen 2"): ("2", "AAA", "2"),
+        ("IKEA", "SYMFONISK sound remote, gen 2"): ("1", "AAA", "2"),
+        ("Xiaomi", "Door and Window Sensor (MCCGQ01LM)"): ("1", "CR1632", "1"),
+        ("Ecolink", "Firefighter (FFZB1-SM-ECO)"): ("1", "CR123A", "1"),
         ("IKEA", "FYRTUR roller blind, block-out"): ("2", "FYRTUR battery pack", "1"),
         ("SmartThings", "Arrival sensor"): ("1", "AA", "2"),
         ("Schlage", "Encode Plus Smart WiFi Deadbolt (BE499WB)"): ("1", "AA", "4"),
@@ -163,7 +165,9 @@ def test_configured_z2m_rows_cover_new_non_battery_devices() -> None:
     configured = {(row["brand"], row["model"]): row for row in rows}
 
     expected = {
-        ("IKEA", "INSPELNING smart plug"): ("2", "n/a", "0"),
+        ("IKEA", "INSPELNING smart plug"): ("4", "n/a", "0"),
+        ("Eaton", "Halo wireless LED retrofit downlight (RL460WHZHA69 / Halo_RL5601)"): ("8", "n/a", "0"),
+        ("Inovelli", "2-in-1 switch + dimmer (VZM31-SN)"): ("30", "n/a", "0"),
         ("Innr", "E26/24 bulb 1100lm, dimmable, white spectrum"): ("1", "n/a", "0"),
     }
 
@@ -197,14 +201,14 @@ def test_battery_planning_totals_match_inventory_rows() -> None:
         actual_configured[battery] = actual_configured.get(battery, 0) + installed
 
     expected_plan = {
-        "AAA": ("Rechargeable cylindrical", 16, 27, 16, 59),
+        "AAA": ("Rechargeable cylindrical", 16, 22, 16, 54),
         "AA": ("Rechargeable cylindrical", 0, 6, 4, 10),
         "FYRTUR battery pack (BRAUNIT)": ("Rechargeable pack", 0, 2, 1, 3),
         "CR2450": ("Primary coin cell", 16, 8, 6, 30),
-        "CR2032": ("Primary coin cell", 16, 25, 11, 52),
-        "CR1632": ("Primary coin cell", 4, 6, 3, 13),
+        "CR2032": ("Primary coin cell", 16, 26, 11, 53),
+        "CR1632": ("Primary coin cell", 4, 7, 3, 14),
         "CR2477": ("Primary coin cell", 0, 5, 3, 8),
-        "CR123A": ("Primary cylindrical lithium", 4, 0, 4, 8),
+        "CR123A": ("Primary cylindrical lithium", 4, 1, 4, 9),
     }
 
     plan = {

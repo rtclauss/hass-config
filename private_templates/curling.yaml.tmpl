@@ -123,10 +123,14 @@ automation:
           preset_mode: "away_indefinitely"
       - data:
           message: Good Curling!
+          data:
+            url: "/?more-info-entity-id=climate.my_ecobee"
+            clickAction: "/?more-info-entity-id=climate.my_ecobee"
         action: notify.all
 
   - id: return_home_from_@@PRIVATE:zone_05_slug@@
     alias: return_home_from_@@PRIVATE:zone_05_slug@@
+    description: "On practice nights during curling season, resume the thermostat program and notify everyone when the resident leaves the curling club."
     trace:
       stored_traces: 10
     trigger:
@@ -158,9 +162,13 @@ automation:
         data:
           message: >-
             Turning off Ecobee Away mode while driving home from OCC
+          data:
+            url: "/?more-info-entity-id=climate.my_ecobee"
+            clickAction: "/?more-info-entity-id=climate.my_ecobee"
 
   - id: return_home_from_@@PRIVATE:zone_08_slug@@
     alias: return_home_from_@@PRIVATE:zone_08_slug@@
+    description: "During curling season, resume the thermostat program and notify everyone when the resident leaves the secondary curling venue."
     trace:
       stored_traces: 10
     trigger:
@@ -186,9 +194,13 @@ automation:
         data:
           message: >-
             Turning off Ecobee away mode while driving home from SPCC
+          data:
+            url: "/?more-info-entity-id=climate.my_ecobee"
+            clickAction: "/?more-info-entity-id=climate.my_ecobee"
 
   - id: toggle_curling_automations_on_season_change
     alias: toggle_curling_automations_on_season_change
+    description: "Enable or disable the curling automations whenever the curling-season sensor changes, and reconcile at startup."
     trace:
       stored_traces: 10
     trigger:
@@ -199,7 +211,7 @@ automation:
     action:
       - action: script.toggle_curling_automation_on_curling_season
         data:
-          entity_id: automation.return_home_from_OCC
+          entity_id: automation.return_home_from_@@PRIVATE:zone_05_slug@@
       # - action: script.toggle_curling_automation_on_curling_season
       #   data:
       #     entity_id: automation.leave_home_for_curling
@@ -252,6 +264,7 @@ group:
 ########################
 script:
   toggle_curling_automation_on_curling_season:
+    description: "Turn the curling automations on during curling season and off outside it."
     trace:
       stored_traces: 10
     sequence:

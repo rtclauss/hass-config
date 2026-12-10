@@ -109,6 +109,14 @@ automation:
                   message: >-
                     No good water meter reading recently (status:
                     {{ states('sensor.water_meter_status') }}).
+                  data:
+                    tag: water-meter-reader
+                    url: "/?more-info-entity-id=sensor.water_meter_status"
+                    clickAction: "/?more-info-entity-id=sensor.water_meter_status"
+                    actions:
+                      - action: URI
+                        title: Last reading
+                        uri: "/?more-info-entity-id=sensor.water_meter_last_reading_time"
           - conditions:
               - condition: trigger
                 id: recovered
@@ -122,4 +130,12 @@ automation:
                   message: >-
                     Water meter readings are coming in again
                     ({{ states('sensor.water_meter_reader_water_meter') }} gal).
+                  # Recovery silently replaces the problem alert (same tag).
+                  data:
+                    tag: water-meter-reader
+                    url: "/?more-info-entity-id=sensor.water_meter_reader_water_meter"
+                    clickAction: "/?more-info-entity-id=sensor.water_meter_reader_water_meter"
+                    alert_once: true
+                    push:
+                      interruption-level: passive
     mode: queued

@@ -111,6 +111,7 @@ alarm_control_panel: []
 automation:
   - id: hydrate_home_address_input_text
     alias: hydrate_home_address_input_text
+    description: "Seed the home address text helper from private config at startup so travel-time and departure templates have an origin."
     trace:
       stored_traces: 10
     trigger:
@@ -132,6 +133,7 @@ automation:
   # run; this only keeps the UI truthful.
   - id: hydrate_tesla_calibration_helpers
     alias: hydrate_tesla_calibration_helpers
+    description: "At startup, fill unset Tesla calibration helpers (usable range, degraded travel minutes) with their defaults so the dashboard shows real values instead of 0."
     trace:
       stored_traces: 10
     trigger:
@@ -161,6 +163,7 @@ automation:
 
   - id: tesla_departure_planner_apply
     alias: tesla_departure_planner_apply
+    description: "Apply the Tesla departure planner nightly, early morning, at startup, and when trip details change: set the charge limit and program or clear the preconditioning departure while the car is parked at home."
     mode: restart
     trace:
       stored_traces: 10
@@ -549,10 +552,12 @@ automation:
                 data:
                   data:
                     url: "/@@PRIVATE:owner_person_slug@@-new-mushroom/tesla-v2"
+                    clickAction: "/@@PRIVATE:owner_person_slug@@-new-mushroom/tesla-v2"
                   message: "{{ tesla_plan.summary }}"
 
   - id: tesla_departure_cancel_when_home_context_ends
     alias: tesla_departure_cancel_when_home_context_ends
+    description: "Cancel a planner-managed Tesla departure schedule when the resident or car leaves home, or when the car's own schedule no longer matches the managed one."
     mode: restart
     trace:
       stored_traces: 10
@@ -622,6 +627,7 @@ automation:
 
   - id: tesla_departure_schedule_cleanup
     alias: tesla_departure_schedule_cleanup
+    description: "Clear the planner-managed Tesla departure schedule once its departure time has passed (and reconcile at startup) so stale schedules do not re-fire."
     mode: single
     trace:
       stored_traces: 10
@@ -677,6 +683,7 @@ automation:
 
   - id: do_restart_garage_door_esp
     alias: do_restart_garage_door_esp
+    description: "Restart the garage door opener ESP nightly at 04:00 as a preventive reliability reboot."
     # Restarts the garage door ESPHome device daily at 04:00 to keep its
     # MQTT connection fresh.
     # Fixed: added continue_on_error: true so that a timeout (e.g. when the
@@ -693,19 +700,30 @@ automation:
       - action: rest_command.restart_garage_opener
         continue_on_error: true
 
+  # Max-range override plumbing. At home, tesla_departure_planner_apply owns
+  # the charge limit: it triggers on input_boolean.long_range_travel and
+  # reconciles once the car is parked, so writing a limit here too raced it
+  # (turning the override off left a hardcoded 80% over the planner's 85%
+  # alarm-tier target). Away from home the planner never runs, so the
+  # override still writes the limit directly there. Queued so the state run
+  # that a notification action's toggle starts is not dropped as "already
+  # running" while the notification run is still active.
   - id: set_charging_rate
     alias: set_charging_rate
+    description: "Max-range override plumbing: phone notification actions toggle the long-range-travel helper, and helper changes set the Tesla charge limit to 100%/80% only while the car is away (at home the departure planner owns the limit)."
+    mode: queued
+    max: 5
     trace:
       stored_traces: 10
     trigger:
       - trigger: event
         event_type: mobile_app_notification_action
-        id: max_range
+        id: notify_max_range
         event_data:
           action: MAX_RANGE
       - trigger: event
         event_type: mobile_app_notification_action
-        id: normal_range
+        id: notify_normal_range
         event_data:
           action: NORMAL_RANGE
       - trigger: state
@@ -723,30 +741,35 @@ automation:
       - choose:
           - conditions:
               - condition: trigger
-                id: max_range
+                id: notify_max_range
             sequence:
-              - action: number.set_value
-                target:
-                  entity_id: number.@@PRIVATE:vehicle_entity_slug@@_charge_limit
-                data:
-                  value: >-
-                    100
               - action: input_boolean.turn_on
                 target:
                   entity_id: input_boolean.long_range_travel
           - conditions:
               - condition: trigger
-                id: normal_range
+                id: notify_normal_range
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.long_range_travel
+          - conditions:
+              - condition: trigger
+                id:
+                  - max_range
+                  - normal_range
+              - alias: Leave the charge limit to the planner while the car is home
+                condition: not
+                conditions:
+                  - condition: state
+                    entity_id: @@PRIVATE:appdaemon_location_source_02@@
+                    state: "home"
             sequence:
               - action: number.set_value
                 target:
                   entity_id: number.@@PRIVATE:vehicle_entity_slug@@_charge_limit
                 data:
-                  value: >-
-                    80
-              - action: input_boolean.turn_off
-                target:
-                  entity_id: input_boolean.long_range_travel
+                  value: "{{ 100 if trigger.id == 'max_range' else 80 }}"
 
   # - id: turn_off_max_range_charge_when_arrive_home
   #   alias: turn_off_max_range_charge_when_arrive_home
@@ -800,6 +823,7 @@ automation:
 
   - id: garage_door_reminder
     alias: Close forgotten garage door
+    description: "Warn everyone when the garage door is opened late at night (after 23:30) so a forgotten open door gets closed."
     trace:
       stored_traces: 10
     trigger:
@@ -817,6 +841,11 @@ automation:
             url: "/?more-info-entity-id=cover.garage_door"
             clickAction: "/?more-info-entity-id=cover.garage_door"
             actions:
+              - action: NOTIFY_CLOSE_GARAGE
+                title: Close garage
+                activationMode: background
+                authenticationRequired: false
+                destructive: false
               - action: URI
                 title: Garage controls
                 uri: "/?more-info-entity-id=cover.garage_door"
@@ -878,27 +907,146 @@ automation:
         data:
           scan_interval: 660
 
+  # Tire rotation lifecycle (docs/notification_policy.md). The schedule counts
+  # from the odometer reading at the last rotation or replacement
+  # (input_number.tesla_tire_service_odometer), not from multiples of the
+  # interval, so new tires restart the count. Pressing
+  # input_button.tesla_tires_serviced, or "Rotated" on the push, records the
+  # current odometer. One push per cycle: the latch is set only after the push
+  # is sent, the 09:00 recheck retries a failed send or a crossing missed while
+  # Home Assistant was down, and recording the service removes the phone
+  # notification by tag without a new push.
   - alias: Tire Rotations
-    description: We adjust the Polling Interval up to the configured value when we are parked if the charger is not connected
+    description: >-
+      Push once when the Tesla tires are due for rotation, counted from the last
+      recorded rotation or replacement; record a service from the push or the
+      input button, and clear the notification silently once it is recorded.
     id: tire_rotation
+    mode: queued
+    max: 5
     trace:
       stored_traces: 10
     trigger:
       - trigger: numeric_state
-        entity_id: sensor.@@PRIVATE:vehicle_entity_slug@@_odometer
-        value_template: >-
-          {% if has_value('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer') %}
-            {{ (states('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer') | float(default=0)) % 6250 }}
-          {% else %}
-            6250
-          {% endif %}
-        below: 20
-    condition:
+        id: due
+        entity_id: sensor.tesla_tire_rotation_miles_remaining
+        below: 1
+      - trigger: time
+        id: daily_recheck
+        at: "09:00:00"
+      - trigger: numeric_state
+        id: cleared
+        entity_id: sensor.tesla_tire_rotation_miles_remaining
+        above: 0
+      # A never-pressed button is `unknown`, so only `unavailable` is excluded
+      # as a source; a real press always lands on a timestamp, so a transition
+      # into `unavailable`/`unknown` (entity removal or reload) is not a press.
+      - trigger: state
+        id: serviced
+        entity_id: input_button.tesla_tires_serviced
+        not_from: unavailable
+        not_to:
+          - unavailable
+          - unknown
+      - trigger: event
+        id: serviced
+        event_type: mobile_app_notification_action
+        event_data:
+          action: TESLA_TIRES_SERVICED
     action:
-      - action: notify.all
-        data:
-          message: >
-            Time to rotate the car's tires.
+      - choose:
+          - alias: "Tires serviced: restart the count at the current odometer"
+            conditions:
+              - condition: trigger
+                id: serviced
+              # Removing the button entity fires its state trigger with no new
+              # state, which `not_to` cannot exclude; that must never reset the
+              # recorded service. A real press always has a new state.
+              - alias: A real press or the push action, not entity removal
+                condition: template
+                value_template: >-
+                  {{ trigger.platform != 'state' or trigger.to_state is not none }}
+            sequence:
+              - if:
+                  - condition: not
+                    conditions:
+                      - condition: state
+                        entity_id: sensor.@@PRIVATE:vehicle_entity_slug@@_odometer
+                        state:
+                          - unavailable
+                          - unknown
+                then:
+                  - action: input_number.set_value
+                    target:
+                      entity_id: input_number.tesla_tire_service_odometer
+                    data:
+                      value: >-
+                        {{ states('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer') | float | round(0) }}
+                else:
+                  # The owner asked for this, so say why nothing changed.
+                  - action: persistent_notification.create
+                    data:
+                      notification_id: tesla_tire_service_not_recorded
+                      title: Tire service not recorded
+                      message: >-
+                        The Tesla odometer is unavailable, so the tire rotation
+                        count was not restarted. Set "Tesla tires last rotated or
+                        replaced at" to the odometer reading by hand.
+          - alias: "Service recorded: clear the task"
+            conditions:
+              - condition: trigger
+                id: cleared
+              - condition: state
+                entity_id: input_boolean.tesla_tire_rotation_reminder_sent
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.tesla_tire_rotation_reminder_sent
+              - action: notify.all
+                data:
+                  message: clear_notification
+                  data:
+                    tag: tesla_tire_rotation
+          - alias: "Rotation due: push once per cycle"
+            conditions:
+              - condition: trigger
+                id:
+                  - due
+                  - daily_recheck
+              - condition: state
+                entity_id: input_boolean.tesla_tire_rotation_reminder_sent
+                state: "off"
+              - condition: numeric_state
+                entity_id: sensor.tesla_tire_rotation_miles_remaining
+                below: 1
+            sequence:
+              # Notify first, then latch, so a failed send is retried at the
+              # next recheck instead of suppressing the task for the cycle.
+              - action: notify.all
+                data:
+                  title: Rotate the Tesla tires
+                  message: >-
+                    {% set last = state_attr('sensor.tesla_tire_rotation_miles_remaining', 'last_service_odometer') | float %}
+                    {% set odo = states('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer') | float %}
+                    The Tesla has gone {{ '{:,.0f}'.format(odo - last) }} mi since its tires were last rotated or replaced (at {{ '{:,.0f}'.format(last) }} mi). After the rotation, tap Rotated to restart the count.
+                  data:
+                    tag: tesla_tire_rotation
+                    url: "/?more-info-entity-id=sensor.tesla_tire_rotation_miles_remaining"
+                    clickAction: "/?more-info-entity-id=sensor.tesla_tire_rotation_miles_remaining"
+                    actions:
+                      - action: TESLA_TIRES_SERVICED
+                        title: Rotated
+                        activationMode: background
+                        authenticationRequired: false
+                        destructive: false
+                        icon: sfsymbols:checkmark.circle
+                      - action: URI
+                        title: Tire status
+                        uri: "/?more-info-entity-id=sensor.tesla_tire_rotation_miles_remaining"
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.tesla_tire_rotation_reminder_sent
 
 ########################
 # Binary Sensors
@@ -941,7 +1089,20 @@ group: {}
 input_boolean:
   tesla_managed_departure_active:
     initial: off
+  # Tire rotation push latch. No `initial:` so it restores across restarts.
+  tesla_tire_rotation_reminder_sent:
+    name: Tesla tire rotation reminder sent
+    icon: mdi:tire
   # car_in_motion:
+
+########################
+# Input Buttons
+########################
+input_button:
+  # Press after rotating or replacing the tires; restarts the rotation count.
+  tesla_tires_serviced:
+    name: Tesla tires rotated or replaced
+    icon: mdi:tire
 
 ########################
 # Input Numbers
@@ -964,6 +1125,27 @@ input_number:
     mode: slider
     unit_of_measurement: psi
     icon: mdi:gauge-low
+  # Odometer reading at the last tire rotation or replacement. No `initial:`
+  # so the recorded value restores across restarts; 0 means never recorded.
+  tesla_tire_service_odometer:
+    name: Tesla tires last rotated or replaced at
+    min: 0
+    max: 1000000
+    step: 1
+    mode: box
+    unit_of_measurement: mi
+    icon: mdi:tire
+  # `initial:` re-applies at every startup, so the interval is owned here:
+  # change it in this file, not only in the UI, or a restart reverts it.
+  tesla_tire_rotation_interval_mi:
+    name: Tesla tire rotation interval
+    initial: 6250
+    min: 1000
+    max: 15000
+    step: 250
+    mode: box
+    unit_of_measurement: mi
+    icon: mdi:tire
   tesla_local_trip_threshold_mi:
     name: Tesla Local Trip Threshold
     min: 0
@@ -1083,6 +1265,7 @@ scene: []
 script:
   tesla_set_precondition_schedule_time:
     alias: Tesla Set Precondition Schedule Time
+    description: "Program, update, or safely clear the Tesla scheduled-departure preconditioning time via the Tesla API, logging the reason and raising a persistent notification on failure."
     mode: restart
     trace:
       stored_traces: 10
@@ -1363,6 +1546,7 @@ template:
         entity_id:
           - calendar.@@PRIVATE:owner_person_slug@@_@@PRIVATE:owner_person_surname_slug@@
           - calendar.curling
+          - calendar.curling_thursday_league
           - binary_sensor.work_trip_today
           - input_number.tesla_local_trip_threshold_mi
     action:
@@ -1401,6 +1585,22 @@ template:
           # normalization would yield a parenthesized "(40.001, -80.001)".
           destination_coords_override: >-
             {{ {'pair': (states('input_text.tesla_destination_coords_override') | default('', true) | string | trim)} }}
+          # Known places resolve without the geocoder. Every zone except
+          # zone.home (the origin) is a possible destination, matched by its
+          # friendly name or object id, normalized to lowercase words. The
+          # "lat,lon" strings stay inside mappings for the native-typing reason
+          # above.
+          zone_destinations: >-
+            {%- set ns = namespace(items=[]) -%}
+            {%- for z in states.zone -%}
+              {%- if z.entity_id != 'zone.home' and z.attributes.latitude is number and z.attributes.longitude is number -%}
+                {%- set names = [z.name | string, z.object_id | replace('_', ' ')]
+                    | map('lower') | map('regex_replace', '[^a-z0-9]+', ' ') | map('trim')
+                    | reject('eq', '') | unique | list -%}
+                {%- set ns.items = ns.items + [{'entity_id': z.entity_id, 'names': names, 'pair': (z.attributes.latitude | string ~ ',' ~ z.attributes.longitude | string)}] -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.items }}
           # Carry last cycle's address -> "lat,lon" map forward. During this
           # action the sensor still holds its previous attributes, so repeat
           # recomputes of the same event reuse the cached coordinates.
@@ -1421,6 +1621,13 @@ template:
             {{ configured if configured > 0 else 60 }}
           personal_event_window: null
           curling_event_window: null
+          league_event_window: null
+          # The Thursday league calendar's games carry no location, and an
+          # event with no location is never a trip. Every league game is at
+          # one club, so a missing location defaults to that club. The value
+          # is private; its first comma part names the club's zone, so it
+          # routes to that zone without geocoding.
+          league_default_location: @@PRIVATE:tesla_league_default_location|json@@
       - action: calendar.get_events
         continue_on_error: true
         target:
@@ -1437,6 +1644,14 @@ template:
           start_date_time: "{{ lookahead_start }}"
           end_date_time: "{{ lookahead_end }}"
         response_variable: curling_event_window
+      - action: calendar.get_events
+        continue_on_error: true
+        target:
+          entity_id: calendar.curling_thursday_league
+        data:
+          start_date_time: "{{ lookahead_start }}"
+          end_date_time: "{{ lookahead_end }}"
+        response_variable: league_event_window
       - variables:
           personal_events: >-
             {% if personal_event_window is mapping and personal_event_window.events is defined %}
@@ -1454,9 +1669,18 @@ template:
             {% else %}
               {{ [] | to_json }}
             {% endif %}
+          league_events: >-
+            {% if league_event_window is mapping and league_event_window.events is defined %}
+              {{ league_event_window.events | to_json }}
+            {% elif league_event_window is mapping and league_event_window['calendar.curling_thursday_league'] is defined and league_event_window['calendar.curling_thursday_league'].events is defined %}
+              {{ league_event_window['calendar.curling_thursday_league'].events | to_json }}
+            {% else %}
+              {{ [] | to_json }}
+            {% endif %}
       - variables:
           personal_events_list: "{{ (personal_events | default('[]', true) | string | trim | from_json) }}"
           curling_events_list: "{{ (curling_events | default('[]', true) | string | trim | from_json) }}"
+          league_events_list: "{{ (league_events | default('[]', true) | string | trim | from_json) }}"
       - variables:
           candidates_json: >-
             {% from 'flight.jinja' import skip_charging_event %}
@@ -1484,6 +1708,17 @@ template:
               {% set start_dt = (start_raw | as_datetime | as_local) if start_raw not in [none, ''] else none %}
               {% if start_dt is not none and start_dt > now_local and start_dt < horizon and not all_day and not should_skip_charging_event(summary, description, location) %}
                 {% set ns.items = ns.items + [{'source': 'Curling', 'message': summary, 'start': start_dt.isoformat(), 'location': location}] %}
+              {% endif %}
+            {% endfor %}
+            {% for event in league_events_list %}
+              {% set summary = event.summary | default('', true) | string %}
+              {% set description = event.description | default('', true) | string %}
+              {% set location = event.location | default('', true) | string | trim | default(league_default_location, true) %}
+              {% set start_raw = event.start.dateTime | default(event.start.date, true) | default(event.start, true) %}
+              {% set all_day = ('T' not in (start_raw | string)) %}
+              {% set start_dt = (start_raw | as_datetime | as_local) if start_raw not in [none, ''] else none %}
+              {% if start_dt is not none and start_dt > now_local and start_dt < horizon and not all_day and not should_skip_charging_event(summary, description, location) %}
+                {% set ns.items = ns.items + [{'source': 'Curling League', 'message': summary, 'start': start_dt.isoformat(), 'location': location}] %}
               {% endif %}
             {% endfor %}
             {% set work_start_raw = state_attr('binary_sensor.work_trip_today', 'start_time') %}
@@ -1524,6 +1759,41 @@ template:
                 # location would inherit it despite the documented
                 # soonest-candidate-only scope (Codex P2 on #1199).
                 candidate_coords_from_override: false
+                # Zone-derived coordinates stay out of the address cache too,
+                # so moving or renaming a zone takes effect on the next
+                # recompute.
+                candidate_coords_from_zone: false
+                # A zone the location *names*: one whole line or comma part of
+                # the location equals a zone's name ("St Paul Curling Club").
+                # Whole-part equality, not substring, so "Mayo Clinic,
+                # Rochester MN" still geocodes to the clinic, not the city
+                # zone's center.
+                candidate_location_zone: >-
+                  {%- set raw = candidate_location | replace('\r', '') -%}
+                  {%- set parts = raw.split('\n') if '\n' in raw else raw.split(',') -%}
+                  {%- set parts = parts | map('lower') | map('regex_replace', '[^a-z0-9]+', ' ') | map('trim') | reject('eq', '') | list -%}
+                  {%- set ns = namespace(pair='') -%}
+                  {%- for z in zone_destinations -%}
+                    {%- if ns.pair == '' and (z.names | select('in', parts) | list | count) > 0 -%}
+                      {%- set ns.pair = z.pair -%}
+                    {%- endif -%}
+                  {%- endfor -%}
+                  {{ {'pair': ns.pair} }}
+                # A zone the title points at with "to <zone>" / "at <zone>"
+                # ("Drive to parents"). Only a fallback for a location that
+                # could not be geocoded: a bare word match would let titles
+                # like "Work trip to Chicago" pin a long drive to zone.work.
+                candidate_title_zone: >-
+                  {%- set title = ' ' ~ (repeat.item.message | default('', true) | string | lower | regex_replace('[^a-z0-9]+', ' ') | trim) ~ ' ' -%}
+                  {%- set ns = namespace(pair='') -%}
+                  {%- for z in zone_destinations -%}
+                    {%- for name in z.names -%}
+                      {%- if ns.pair == '' and ((' to ' ~ name ~ ' ') in title or (' at ' ~ name ~ ' ') in title) -%}
+                        {%- set ns.pair = z.pair -%}
+                      {%- endif -%}
+                    {%- endfor -%}
+                  {%- endfor -%}
+                  {{ {'pair': ns.pair} }}
                 candidate_distance_mi: 0
                 candidate_duration_min: 0
                 # An event with no location is legitimately not a trip, so it
@@ -1538,9 +1808,16 @@ template:
                     candidate_scored: false
                     candidate_coords_from_override: >-
                       {{ destination_coords_override.pair != '' and repeat.item.start == override_target_start }}
+                    candidate_coords_from_zone: >-
+                      {{ not (destination_coords_override.pair != '' and repeat.item.start == override_target_start)
+                         and candidate_location_zone.pair != '' }}
+                    # Precedence: manual override, then a zone the location
+                    # names, then the address cache / geocoder below.
                     candidate_coords: >-
                       {% if destination_coords_override.pair != '' and repeat.item.start == override_target_start %}
                         {{ {'pair': destination_coords_override.pair} }}
+                      {% elif candidate_location_zone.pair != '' %}
+                        {{ {'pair': candidate_location_zone.pair} }}
                       {% else %}
                         {{ {'pair': geo_cache.get(candidate_location, '')} }}
                       {% endif %}
@@ -1548,22 +1825,80 @@ template:
                     - condition: template
                       value_template: "{{ (candidate_coords.pair | default('', true) | string | trim) == '' }}"
                   then:
-                    - action: rest_command.geocode_address
-                      continue_on_error: true
-                      data:
-                        query: "{{ candidate_location }}"
-                      response_variable: candidate_geo_result
+                    # Calendar locations often lead with a place name
+                    # ("Someone's Home" / "Venue, 123 Main St, City"). Nominatim
+                    # returns an empty list for a free-form query that starts
+                    # with a name it does not know, so try progressively
+                    # plainer forms: the whole location, then from the first
+                    # part that starts with a digit (the street), then that
+                    # street without its house number (rural numbers are often
+                    # missing from OSM; street + town is close enough to pick
+                    # a charge tier).
                     - variables:
-                        candidate_coords: >-
-                          {% set body = candidate_geo_result.content if (candidate_geo_result is mapping) else none %}
-                          {% if body is sequence and body is not mapping and (body | count) > 0 and body[0].lat is defined %}
-                            {{ {'pair': (body[0].lat | string ~ ',' ~ body[0].lon | string)} }}
-                          {% else %}
-                            {{ {'pair': ''} }}
-                          {% endif %}
+                        geocode_queries: >-
+                          {%- set raw = candidate_location | replace('\r', '') -%}
+                          {%- set parts = raw.split('\n') if '\n' in raw else raw.split(',') -%}
+                          {%- set parts = parts | map('trim') | reject('eq', '') | list -%}
+                          {%- set queries = [parts | join(', ')] -%}
+                          {%- set ns = namespace(street=-1) -%}
+                          {%- for part in parts -%}
+                            {%- if ns.street < 0 and part[:1] in '0123456789' -%}
+                              {%- set ns.street = loop.index0 -%}
+                            {%- endif -%}
+                          {%- endfor -%}
+                          {%- if ns.street > 0 -%}
+                            {%- set queries = queries + [parts[ns.street:] | join(', ')] -%}
+                          {%- endif -%}
+                          {%- if ns.street >= 0 -%}
+                            {%- set street_tokens = parts[ns.street].split(' ', 1) -%}
+                            {%- if street_tokens | count == 2 and (street_tokens[1] | trim) != '' -%}
+                              {%- set queries = queries + [([street_tokens[1] | trim] + parts[ns.street + 1:]) | join(', ')] -%}
+                            {%- endif -%}
+                          {%- endif -%}
+                          {{ queries | unique | list }}
+                    - repeat:
+                        for_each: "{{ geocode_queries }}"
+                        sequence:
+                          - if:
+                              - condition: template
+                                value_template: "{{ candidate_coords.pair == '' }}"
+                            then:
+                              - if:
+                                  - condition: template
+                                    value_template: "{{ repeat.index > 1 }}"
+                                then:
+                                  # Nominatim's usage policy: at most 1 request/second.
+                                  - delay:
+                                      seconds: 1
+                              # Cleared first so a failed call cannot reuse the
+                              # previous query's (or previous candidate's) result.
+                              - variables:
+                                  candidate_geo_result: null
+                              - action: rest_command.geocode_address
+                                continue_on_error: true
+                                data:
+                                  query: "{{ repeat.item }}"
+                                response_variable: candidate_geo_result
+                              - variables:
+                                  candidate_coords: >-
+                                    {% set body = candidate_geo_result.content if (candidate_geo_result is mapping) else none %}
+                                    {% if body is sequence and body is not mapping and (body | count) > 0 and body[0].lat is defined %}
+                                      {{ {'pair': (body[0].lat | string ~ ',' ~ body[0].lon | string)} }}
+                                    {% else %}
+                                      {{ {'pair': ''} }}
+                                    {% endif %}
                 - variables:
                     candidate_coords: >-
                       {{ {'pair': (candidate_coords.pair | default('', true) | string | trim)} }}
+                # The address could not be found: fall back to a zone the
+                # title points at, rather than a degraded 0 mi guess.
+                - if:
+                    - condition: template
+                      value_template: "{{ candidate_coords.pair == '' and candidate_title_zone.pair != '' }}"
+                  then:
+                    - variables:
+                        candidate_coords: "{{ {'pair': candidate_title_zone.pair} }}"
+                        candidate_coords_from_zone: true
                 - if:
                     - condition: template
                       value_template: "{{ candidate_coords.pair != '' and planner_home_coords.pair != '' }}"
@@ -1589,13 +1924,15 @@ template:
                           {{ (candidate_waze_result.routes[0].duration | float(0)) if (candidate_waze_result is mapping and (candidate_waze_result.routes | default([]) | count) > 0) else 0 }}
             - variables:
                 # Only geocoder-derived coordinates are cached. A manual
-                # override stays out, so clearing it restores real geocoding
-                # immediately instead of leaving a stale pin behind.
+                # override or a zone match stays out, so clearing the override
+                # or editing the zone takes effect immediately instead of
+                # leaving a stale pin behind.
                 geo_cache: >-
                   {{ (geo_cache | combine({candidate_location: candidate_coords.pair}))
                      if (candidate_location != ''
                          and candidate_coords.pair != ''
-                         and not (candidate_coords_from_override in [true, 'true', 'True', 1, '1']))
+                         and not (candidate_coords_from_override in [true, 'true', 'True', 1, '1'])
+                         and not (candidate_coords_from_zone in [true, 'true', 'True', 1, '1']))
                      else geo_cache }}
                 scored_candidates: >-
                   {{ scored_candidates + [ dict(repeat.item, distance_mi=candidate_distance_mi, duration_min=candidate_duration_min, scored=candidate_scored) ] }}
@@ -1658,38 +1995,46 @@ template:
               {% endif %}
             {% endfor %}
             {{ ns3.out }}
+      - variables:
+          # Action variables can arrive empty when a preceding best-effort
+          # calendar or routing response fails. Normalize once so every sensor
+          # field shares the same safe fallback instead of parsing the raw
+          # response independently.
+          trip_plan: >-
+            {% set raw = trip_plan_json | default('', true) %}
+            {{ raw if raw is mapping else (raw | string | trim | from_json(default={})) }}
     binary_sensor:
       - name: upcoming_trip_charging
         unique_id: upcoming_trip_charging
         state: >-
-          {{ (trip_plan_json | from_json).active | default(false) }}
+          {{ (trip_plan | default({}, true)).active | default(false) }}
         attributes:
           entry: >-
-            {{ (trip_plan_json | from_json).entry | default('', true) }}
+            {{ (trip_plan | default({}, true)).entry | default('', true) }}
           start_time: >-
-            {{ (trip_plan_json | from_json).start_time | default('', true) }}
+            {{ (trip_plan | default({}, true)).start_time | default('', true) }}
           all_day: >-
-            {{ (trip_plan_json | from_json).all_day | default(false) }}
+            {{ (trip_plan | default({}, true)).all_day | default(false) }}
           location: >-
-            {{ (trip_plan_json | from_json).location | default('', true) }}
+            {{ (trip_plan | default({}, true)).location | default('', true) }}
           distance_mi: >-
-            {{ (trip_plan_json | from_json).distance_mi | default(0) }}
+            {{ (trip_plan | default({}, true)).distance_mi | default(0) }}
           duration_min: >-
-            {{ (trip_plan_json | from_json).duration_min | default(0) }}
+            {{ (trip_plan | default({}, true)).duration_min | default(0) }}
           furthest_entry: >-
-            {{ (trip_plan_json | from_json).furthest_entry | default('', true) }}
+            {{ (trip_plan | default({}, true)).furthest_entry | default('', true) }}
           # True when a qualifying event is in the plan but its travel time
           # could not be scored, so distance/duration are assumptions rather
           # than live Waze values. Surfaced in the planner summary.
           scoring_degraded: >-
-            {{ (trip_plan_json | from_json).scoring_degraded | default(false) }}
+            {{ (trip_plan | default({}, true)).scoring_degraded | default(false) }}
           # Total planned driving across every qualifying event, counting each
           # as a round trip. Reporting only — it never feeds the charge tiers
           # (#1202). Exposed so the dashboard can read it without recomputing.
           day_round_trip_mi: >-
-            {{ (trip_plan_json | from_json).day_round_trip_mi | default(0) }}
+            {{ (trip_plan | default({}, true)).day_round_trip_mi | default(0) }}
           trip_count: >-
-            {{ (trip_plan_json | from_json).trip_count | default(0) }}
+            {{ (trip_plan | default({}, true)).trip_count | default(0) }}
           geo_cache: >-
             {{ geo_cache_pruned if geo_cache_pruned is mapping else {} }}
   - binary_sensor:
@@ -1730,6 +2075,28 @@ template:
         state: >-
           {% set loc = state_attr('binary_sensor.upcoming_trip_charging', 'location') | default('', true) | string | trim %}
           {{ loc if loc != '' else states('input_text.home_address') }}
+      # Miles left until the next tire rotation, counted from the last
+      # recorded rotation or replacement. Negative once overdue. Unavailable
+      # until a service is recorded, so it never fires from a 0 anchor.
+      - default_entity_id: sensor.tesla_tire_rotation_miles_remaining
+        unique_id: tesla_tire_rotation_miles_remaining
+        name: Tesla tire rotation miles remaining
+        unit_of_measurement: mi
+        icon: mdi:tire
+        availability: >-
+          {{ has_value('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer')
+             and states('input_number.tesla_tire_service_odometer') | float(0) > 0
+             and states('input_number.tesla_tire_rotation_interval_mi') | float(0) > 0 }}
+        state: >-
+          {{ (states('input_number.tesla_tire_service_odometer') | float
+              + states('input_number.tesla_tire_rotation_interval_mi') | float
+              - states('sensor.@@PRIVATE:vehicle_entity_slug@@_odometer') | float) | round(0) }}
+        attributes:
+          last_service_odometer: >-
+            {{ states('input_number.tesla_tire_service_odometer') | float(0) | round(0) }}
+          due_at_odometer: >-
+            {{ (states('input_number.tesla_tire_service_odometer') | float(0)
+                + states('input_number.tesla_tire_rotation_interval_mi') | float(0)) | round(0) }}
 ########################
 # Zone
 ########################
