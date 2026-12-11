@@ -61,9 +61,8 @@ This table lists every mains-powered (router) Zigbee2MQTT model that is paired t
 | 3 | Philips Hue | White and color ambiance E26 (9290012573A / LCT007) | Zigbee | `light` | `n/a` | 0 | Dining-room lamps and tiki-room floor lamp. |
 | 3 | Philips Hue | White filament Edison ST23 E26 warm-to-cool (9290029808 / LTV005) | Zigbee | `light` | `n/a` | 0 | Stairway bulbs 4-6. |
 | 2 | Philips Hue | White ambiance BR30 flood (464800 / LTB002) | Zigbee | `light` | `n/a` | 0 | Den floods. |
-| 2 | Philips Hue | White single filament A19 E26 1100 lm (9290024691 / LWA019) | Zigbee | `light` | `n/a` | 0 | Office floor lamp. They turn on when power is restored. |
 | 1 | Philips Hue | White A19 E26 (9290018215 / LWA002) | Zigbee | `light` | `n/a` | 0 | Basement water-meter light. |
-| 2 | EcoSmart | Tuneable white A19 (A9A19A60WESDZ02) | Zigbee | `light` | `n/a` | 0 | Owner-suite lamp bulbs. |
+| 4 | EcoSmart | Tuneable white A19 (A9A19A60WESDZ02) | Zigbee | `light` | `n/a` | 0 | Owner-suite lamp bulbs and office floor lamp (replaced the Hue LWA019 bulbs on 2026-12-11). They turn on when power is restored. |
 | 1 | Innr | E26/24 bulb 1100lm, dimmable, white spectrum | Zigbee | `light` | `n/a` | 0 | Den leather chair lamp bulb is now paired through Zigbee2MQTT for dimmable white-spectrum accent lighting. |
 | 4 | IKEA | INSPELNING smart plug | Zigbee | `switch` | `n/a` | 0 | Laundry washer and dryer energy-monitoring plugs, the dining-room cat diffuser, and one plug still named by its IEEE address (`0x781c9dfffe555896`). |
 | 3 | IKEA | TRADFRI control outlet (E160x/E170x/E190x) | Zigbee | `switch` | `n/a` | 0 | Den lamp, office red lava lamp, and tiki-room camera. |
