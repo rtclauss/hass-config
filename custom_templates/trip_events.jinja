@@ -1,0 +1,74 @@
+{#-
+  Compact calendar.get_events results for the trip coordinator (packages/trips.yaml).
+
+  Home Assistant refuses any template output over 262144 bytes, and the trip
+  coordinator used to serialize the whole 180-day Curling, Personal, and Work
+  responses with to_json (issue #1285). One long itinerary description was
+  enough to abort the run and leave every trip sensor stale.
+
+  compact_events_json does three things:
+
+  1. Drops events no trip rule can match. Every rule in the coordinator needs
+     one of: a keyword from trip_text_markers somewhere in the summary,
+     description, or location; a flight-shaped summary ('→', 'flight to ',
+     'flight: '); or an all-day event (vacation/curling/trip blocks). Anything
+     else is an ordinary appointment that can never become a trip, flight,
+     lodging stay, or vacation, so dropping it changes no sensor and keeps
+     ordinary appointments from using up the budget.
+  2. Keeps only the fields the rules read (summary, description, location,
+     start, end) and trims long ones. When any field is trimmed, the
+     description gets a suffix naming every keyword found in the full text,
+     because the rules match on all three fields joined. Trimming therefore
+     never changes a classification.
+  3. Stops adding events once the output nears budget_bytes. With the
+     irrelevant events gone this only happens with well over a hundred travel
+     events in the window, and events are in start order, so the soonest trips
+     (and their return flights) are the ones kept.
+-#}
+{%- set trip_text_markers = [
+  '#vacation', 'vacation', ' trip', 'travel', 'out of town', 'pto', 'ooo',
+  'stay at', 'hotel', 'airbnb', 'lodging', 'resort', ' inn', 'check-in', 'check out',
+  'friend', 'synced by flighty', 'created from an email you received in gmail',
+  'booking code:', 'flight time ', 'nocharge'
+] -%}
+{%- macro compact_events_json(events, budget_bytes=200000, description_chars=500, summary_chars=200, location_chars=300) -%}
+  {%- set source = events if (events is iterable and events is not string and events is not mapping) else [] -%}
+  {%- set ns = namespace(rows=[], size=2, full=false) -%}
+  {%- for event in source -%}
+    {%- if event is mapping and not ns.full -%}
+      {%- set summary = event.summary | default('', true) | string -%}
+      {%- set description = event.description | default('', true) | string -%}
+      {%- set location = event.location | default('', true) | string -%}
+      {%- set start = event.start.dateTime | default(event.start.date, true) | default(event.start, true) | string -%}
+      {%- set end = event.end.dateTime | default(event.end.date, true) | default(event.end, true) | string -%}
+      {%- set summary_lower = summary | lower -%}
+      {%- set full_text = (' ' ~ ([summary, description, location] | join(' '))) | lower -%}
+      {%- set found = trip_text_markers | select('in', full_text) | list -%}
+      {%- set relevant = (found | count > 0)
+            or '→' in summary
+            or summary_lower.startswith('flight to ')
+            or summary_lower.startswith('flight: ')
+            or (start != '' and 'T' not in start) -%}
+      {%- if relevant -%}
+        {%- if summary | length > summary_chars or description | length > description_chars or location | length > location_chars -%}
+          {%- set description = description[:description_chars] ~ ((' … ' ~ (found | join(' ; '))) if found else ' …') -%}
+        {%- endif -%}
+        {%- set row = {
+          'summary': summary[:summary_chars],
+          'description': description,
+          'location': location[:location_chars],
+          'start': start,
+          'end': end
+        } -%}
+        {%- set row_size = (row | to_json | length) + 1 -%}
+        {%- if ns.size + row_size > budget_bytes -%}
+          {%- set ns.full = true -%}
+        {%- else -%}
+          {%- set ns.rows = ns.rows + [row] -%}
+          {%- set ns.size = ns.size + row_size -%}
+        {%- endif -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+  {{- ns.rows | to_json -}}
+{%- endmacro -%}
