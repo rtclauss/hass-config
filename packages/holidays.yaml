@@ -527,8 +527,11 @@ script:
           overnight (after midnight until sunrise, or while the house is in bed)
           so the outdoor lights stay on without flooding the mesh.
         default: false
+        # Bare `boolean:` (null config), not `boolean: {}`: HA 2026.12 loads the
+        # flow-style empty mapping as an empty selector, fails script schema
+        # validation, and disables the script.
         selector:
-          boolean: {}
+          boolean:
     sequence:
       - variables:
           # Keep palette metadata in JSON so pytest can validate the scene engine
