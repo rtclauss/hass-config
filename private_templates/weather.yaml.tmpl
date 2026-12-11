@@ -287,6 +287,9 @@ automation:
             {% else %}
               Pressure is dropping quickly and a window is open. Close the windows.
             {% endif %}
+            {% if is_state('binary_sensor.window_contacts_unreported', 'on') %}
+              These window sensors can't report either: {{ state_attr('binary_sensor.window_contacts_unreported', 'unreported_windows') }}.
+            {% endif %}
           data:
             tag: window-pressure-drop
             url: "/?more-info-entity-id=binary_sensor.any_window_open"
@@ -435,7 +438,7 @@ automation:
 
   - id: window_open_departure_rain_warning
     alias: window_open_departure_rain_warning
-    description: "Warn the owner when leaving home or starting a trip with windows open and rain forecast in the next 12 hours, at most once an hour."
+    description: "Warn the owner when leaving home or starting a trip with rain forecast in the next 12 hours and windows open, or window sensors that cannot report (so open windows could be missed), at most once an hour."
     mode: single
     trace:
       stored_traces: 10
@@ -455,9 +458,17 @@ automation:
         zone: zone.neighborhood
         event: leave
     condition:
-      - condition: state
-        entity_id: binary_sensor.any_window_open
-        state: "on"
+      # A window sensor that cannot report reads as closed in any_window_open,
+      # so leaving with rain coming is exactly when the blind spot matters
+      # (issue #1242).
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.any_window_open
+            state: "on"
+          - condition: state
+            entity_id: binary_sensor.window_contacts_unreported
+            state: "on"
       - condition: numeric_state
         entity_id: sensor.precip_next_12h
         above: 40
@@ -478,8 +489,16 @@ automation:
               You're leaving the neighborhood and
             {% endif %}
             {% set open_windows = state_attr('binary_sensor.any_window_open', 'open_windows') | default('', true) %}
-            rain is likely in the next 12 hours. Close
-            {{ ('these windows before you go: ' ~ open_windows ~ '.') if open_windows else 'the windows before you go.' }}
+            {% set window_open = is_state('binary_sensor.any_window_open', 'on') %}
+            {% set unreported = state_attr('binary_sensor.window_contacts_unreported', 'unreported_windows') | default('', true)
+                 if is_state('binary_sensor.window_contacts_unreported', 'on') else '' %}
+            rain is likely in the next 12 hours.
+            {% if window_open %}
+            Close {{ ('these windows before you go: ' ~ open_windows ~ '.') if open_windows else 'the windows before you go.' }}
+            {% endif %}
+            {% if unreported %}
+            These window sensors can't report, so check them by hand: {{ unreported }}.
+            {% endif %}
           data:
             tag: window-rain-departure
             url: "/?more-info-entity-id=binary_sensor.any_window_open"
@@ -533,6 +552,9 @@ automation:
               Rain is likely in the next 15 minutes and these windows are open: {{ open_windows }}. Close them.
             {% else %}
               Rain is likely in the next 15 minutes and a window is open. Close the windows.
+            {% endif %}
+            {% if is_state('binary_sensor.window_contacts_unreported', 'on') %}
+              These window sensors can't report either: {{ state_attr('binary_sensor.window_contacts_unreported', 'unreported_windows') }}.
             {% endif %}
           data:
             tag: window-rain-home

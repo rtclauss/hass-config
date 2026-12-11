@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **259 automations** and **170 scripts** across 53 files.
+Totals: **260 automations** and **170 scripts** across 53 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -219,6 +219,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `air_filters_purchased` | air_filters_purchased | single | Record the number of air filters purchased from the phone notification reply into the air-filter inventory helper. |
 | `toggle_bathroom_fan_when_showering` | toggle_bathroom_fan_when_showering | parallel | Run each shower bathroom's exhaust fan while its humidity-high sensor is on and turn it off when humidity returns to normal. |
 | `window_climate_action_handler` | window_climate_action_handler | queued | Handle phone notification actions for the open-window climate prompts: pause or resume the thermostat, or ignore/keep paused. |
+| `window_contacts_unreported_notice` | window_contacts_unreported_notice | queued | Keep one Home Assistant notice listing window contacts that cannot report, so binary_sensor.any_window_open is not silently blind; clear it when every window reports again. No phone push. |
 | `window_climate_open_prompt` | window_climate_open_prompt | single | Prompt the resident to pause the thermostat after a window has been open for 5 minutes (with a 2-hour follow-up) while home and the thermostat is running. |
 | `window_climate_resume_prompt` | window_climate_resume_prompt | single | Prompt the resident to resume the thermostat after all windows have been closed for an hour (with a 4-hour follow-up) when climate was paused for windows. |
 
@@ -845,7 +846,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `alert_car_windows_open_pressure_dropping` | alert_car_windows_open_pressure_dropping | single | Warn the owner and close the parked car's windows when heavy rain is forecast in the next two hours outside winter, at most once an hour. |
 | `alert_house_windows_open_pressure_dropping` | alert_house_windows_open_pressure_dropping | single | Warn the owner when house windows are open and barometric pressure is falling quickly, at most once every four hours. |
 | `notify_weather_alert` | notify_weather_alert | queued | Push each new NWS alert to everyone via notify.all: tornado warnings as critical shelter alerts (with lights on if the resident is home), other alerts as a normal push. Alerts already pushed are not repeated. |
-| `window_open_departure_rain_warning` | window_open_departure_rain_warning | single | Warn the owner when leaving home or starting a trip with windows open and rain forecast in the next 12 hours, at most once an hour. |
+| `window_open_departure_rain_warning` | window_open_departure_rain_warning | single | Warn the owner when leaving home or starting a trip with rain forecast in the next 12 hours and windows open, or window sensors that cannot report (so open windows could be missed), at most once an hour. |
 | `window_open_home_rain_warning` | window_open_home_rain_warning | single | Warn the owner when home with windows open and rain is expected in the next 15 minutes, at most once an hour. |
 | `window_open_cool_weather_reminder` | window_open_cool_weather_reminder | single | Remind the owner to close windows when it is cool outside and the thermostat is working hard (aux heat or long time to target) while windows are open. |
 | `weather_alert_ui_notification_1` | Weather Alert UI Notification - 1 | single | Show a persistent UI notification for the latest NWS alert at startup and whenever the alert changes. |

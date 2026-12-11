@@ -1,0 +1,48 @@
+{#-
+  Window contact reporting roster for binary_sensor.window_contacts_unreported
+  (packages/climate.yaml, issue #1242).
+
+  A row per window contact: every Z2M window availability sensor (so a contact
+  that left the network and was deleted still counts) plus every live PARASOLL
+  opening/window contact, minus input_text.any_window_open_exclude_entities.
+  reporting is true only when Z2M says the device is online and the contact has
+  a real on/off state.
+
+  This lives in a macro, not in the entity's variables, because Home Assistant
+  resolves variables of a state-based template entity only at load or reload.
+  Calling the macro from the state and attribute templates keeps them reactive
+  to contact failures, recoveries, and exclusion changes.
+-#}
+{%- macro window_report_rows_json() -%}
+  {% from 'display_name.jinja' import contextual_name %}
+  {% set excluded = states('input_text.any_window_open_exclude_entities').replace('\n', ',').split(',') | map('trim') | reject('equalto', '') | list %}
+  {% set ns = namespace(roster=[], rows=[]) %}
+  {% for availability in states.binary_sensor | selectattr('entity_id', 'search', '^binary_sensor\\.z2m_.+_window_availability$') %}
+    {% set ns.roster = ns.roster + [availability.entity_id | replace('binary_sensor.z2m_', 'binary_sensor.', 1) | regex_replace('_availability$', '_contact')] %}
+  {% endfor %}
+  {% for sensor in states.binary_sensor %}
+    {% set did = device_id(sensor.entity_id) %}
+    {% set model = (device_attr(did, 'model') | default('', true) | lower) if did else '' %}
+    {% if sensor.entity_id not in ['binary_sensor.any_window_open', 'binary_sensor.fresh_air_open']
+          and (sensor.attributes.device_class | default('', true) | lower) in ['opening', 'window']
+          and 'parasoll' in model %}
+      {% set ns.roster = ns.roster + [sensor.entity_id] %}
+    {% endif %}
+  {% endfor %}
+  {% for contact in ns.roster | unique | sort %}
+    {% if contact not in excluded %}
+      {% set slug = contact | replace('binary_sensor.', '', 1) | regex_replace('_contact$', '') %}
+      {% set availability = 'binary_sensor.z2m_' ~ slug ~ '_availability' %}
+      {% set name = contextual_name(contact) %}
+      {% if name == contact %}
+        {% set name = slug | replace('_', ' ') | title %}
+      {% endif %}
+      {% set ns.rows = ns.rows + [{
+           'entity_id': contact,
+           'name': name,
+           'reporting': is_state(availability, 'on') and states(contact) in ['on', 'off']
+         }] %}
+    {% endif %}
+  {% endfor %}
+  {{- ns.rows | to_json -}}
+{%- endmacro -%}
