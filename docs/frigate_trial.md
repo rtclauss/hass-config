@@ -21,6 +21,22 @@ Files: `packages/frigate.yaml` (swap script, Frigate-side alerts, one helper),
 - No Scrypted camera covers the deck, so the raccoon alert has nothing to
   watch until an under-deck camera exists.
 
+### Home Assistant notification-image retention
+
+Scrypted's Home Assistant notifier writes Companion notification JPEGs under
+`/config/www/scrypted/tmp` and sends their unauthenticated `/local/scrypted/tmp`
+URLs. The upstream plugin clears that directory when the plugin loads, but it
+does not otherwise expire individual files. `packages/scrypted_retention.yaml`
+runs `scripts/prune_scrypted_snapshots.py` hourly and removes only regular JPEG
+files older than six hours directly inside that fixed directory. It never
+recurses or accepts a caller-supplied path. This preserves recent notification
+images while bounding their public lifetime; it does not make `/local` private.
+
+After deployment, reload `shell_command` and automations, run the cleanup once,
+and confirm the Spook `lovelace_public_www_files_scrypted` count contains no
+file older than six hours. Roll back by removing the package and script; Scrypted
+will continue its upstream plugin-start cleanup behavior.
+
 ## Capability map
 
 | Scrypted today | Frigate trial | Status |
