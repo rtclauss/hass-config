@@ -7,7 +7,7 @@ Every Home Assistant automation and script defined in this repo, with the
 `private_templates/*.tmpl` source and rendered with the synthetic example
 values, so placeholder names such as `example_zone_05` stand in for private ones.
 
-Totals: **260 automations** and **170 scripts** across 53 files.
+Totals: **261 automations** and **170 scripts** across 54 files.
 
 To keep this current, add a `description:` to every new automation or script
 and regenerate:
@@ -58,6 +58,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 - [`packages/octoprint.yaml`](#packagesoctoprintyaml)
 - [`packages/parasoll_fix.yaml`](#packagesparasoll_fixyaml)
 - [`private_templates/plants.yaml.tmpl`](#private_templatesplantsyamltmpl)
+- [`packages/scrypted_retention.yaml`](#packagesscrypted_retentionyaml)
 - [`packages/sleep_quality.yaml`](#packagessleep_qualityyaml)
 - [`packages/smartcat.yaml`](#packagessmartcatyaml)
 - [`packages/themes.yaml`](#packagesthemesyaml)
@@ -659,6 +660,15 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `catnip_grow_light_off` | catnip_grow_light_off | single | Turn off the basement catnip grow light at midnight. |
 | `catnip_grow_light_reconcile` | catnip_grow_light_reconcile | single | Periodically restore the intended 06:00-24:00 catnip grow light schedule, self-healing whenever Home Assistant, the switch's integration, or the entity itself was unavailable/nonexistent when the on/off time triggers were due to fire. A periodic sweep covers every such gap without needing a dedicated trigger for each way the switch can miss a transition. Also reacts immediately to guest_mode changes and to any state report from the switch itself (recovering from unavailable, first registration, or a manual toggle). Basement/Grow Light sits in the unfinished basement (docs/room_intent.yaml): with guests staying it may run during the day but must be off from 22:00 to 11:00, so guest mode narrows the desired window to 11:00-22:00 instead of the normal 06:00-24:00. A trip guest visit keeps it off entirely, as before. |
 | `water_notification` | water_notification | single | Notify everyone at midday when any plant sensor reports a problem (for example it needs water). |
+
+
+## `packages/scrypted_retention.yaml`
+
+### Automations
+
+| ID | Alias | Mode | Description |
+| --- | --- | --- | --- |
+| `prune_scrypted_notification_snapshots` | Scrypted - Prune expired notification snapshots | single | Remove Scrypted notification JPEGs after six hours so public /local URLs do not retain camera images indefinitely. |
 
 
 ## `packages/sleep_quality.yaml`

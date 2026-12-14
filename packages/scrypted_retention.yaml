@@ -1,0 +1,29 @@
+################################################################
+## Scrypted Notification Snapshot Retention
+################################################################
+
+# The Scrypted Home Assistant notifier writes Companion notification images to
+# /config/www/scrypted/tmp, which Home Assistant serves without authentication
+# as /local/scrypted/tmp. Keep recent images available to delivered
+# notifications, but bound their public lifetime to six hours.
+shell_command:
+  prune_scrypted_notification_snapshots: >-
+    python3 /config/scripts/prune_scrypted_snapshots.py
+
+automation:
+  - id: prune_scrypted_notification_snapshots
+    alias: "Scrypted - Prune expired notification snapshots"
+    description: >-
+      Remove Scrypted notification JPEGs after six hours so public /local URLs
+      do not retain camera images indefinitely.
+    triggers:
+      - trigger: time_pattern
+        minutes: 17
+        note: "Run hourly away from the top-of-hour automation burst."
+    actions:
+      - action: shell_command.prune_scrypted_notification_snapshots
+        note: "The script is fixed to /config/www/scrypted/tmp and never recurses."
+    mode: single
+    max_exceeded: silent
+    trace:
+      stored_traces: 10
