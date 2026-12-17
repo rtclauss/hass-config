@@ -52,7 +52,15 @@ def test_every_hallway_vacancy_branch_turns_off_actual_stairway_bulbs(
 ) -> None:
     automation = _automation("packages/light.yaml", automation_id)
     branch = automation["action"][0]["choose"][branch_index]
-    assert not [node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"]
+    direct_off = [
+        node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"
+    ]
+    if (automation_id, branch_index) == ("toggle_hallway_day", 1):
+        assert direct_off == [
+            {"action": "light.turn_off", "target": {"entity_id": "light.hall_main_foyer"}}
+        ]
+    else:
+        assert direct_off == []
     actions = [
         node for node in _walk(branch["sequence"])
         if node.get("action") == "script.hallway_lights_turn_off"
@@ -76,11 +84,16 @@ def test_hallway_turn_off_script_skips_lights_that_are_already_off() -> None:
     assert env.from_string(template).render(lights=lights).strip() == "[]"
     assert env.from_string(template).render(lights="light.hall_all").strip() == "[]"
 
-    guarded = script["sequence"][1]
-    assert guarded["if"][0]["value_template"] == "{{ lights_on | count > 0 }}"
-    off = guarded["then"][0]
-    assert off["action"] == "light.turn_off"
-    assert off["target"]["entity_id"] == "{{ lights_on }}"
+    fade_targets = script["sequence"][0]["variables"]["fading_lights"]
+    assert env.from_string(fade_targets).render(lights_on=["light.hall_all", STAIRWAY]) == str([STAIRWAY])
+    group_off, fade_off = script["sequence"][1:]
+    assert group_off["if"][0]["value_template"] == "{{ 'light.hall_all' in lights_on }}"
+    assert group_off["then"] == [
+        {"action": "light.turn_off", "target": {"entity_id": "light.hall_all"}}
+    ]
+    assert fade_off["if"][0]["value_template"] == "{{ fading_lights | count > 0 }}"
+    assert fade_off["then"][0]["target"]["entity_id"] == "{{ fading_lights }}"
+    assert fade_off["then"][0]["data"]["transition"] == "{{ transition | default(5) }}"
 
 
 @pytest.mark.parametrize("automation_id", ["hallway_light_toggle_at_night", "toggle_hallway_day"])
