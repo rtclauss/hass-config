@@ -55,6 +55,18 @@ def test_front_door_entry_path_is_targeted_and_preserves_manual_offs() -> None:
     assert "action: input_boolean.turn_off" in block
 
 
+def test_front_door_dim_entry_pauses_adaptation_on_the_foyer_bulbs() -> None:
+    block = _automation_block("front_door_light_auto_toggle")
+    manual_control = block.index("action: adaptive_lighting.set_manual_control")
+    turn_on = block.index("action: light.turn_on", manual_control)
+    manual_action = block[manual_control:turn_on]
+    assert "entity_id: switch.adaptive_lighting_hallway" in manual_action
+    assert "- light.hall_main_foyer_1" in manual_action
+    assert "- light.hall_main_foyer_2" in manual_action
+    assert "manual_control: true" in manual_action
+    assert "brightness_pct: 20" in block[turn_on:block.index("default:", turn_on)]
+
+
 def test_front_door_entry_path_only_marks_auto_on_after_off_state_guard() -> None:
     block = _automation_block("front_door_light_auto_toggle")
 

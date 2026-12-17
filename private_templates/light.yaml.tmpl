@@ -524,6 +524,15 @@ automation:
                             entity_id: binary_sensor.bayesian_bed_occupancy
                             state: "on"
                     sequence:
+                      - alias: Keep Adaptive Lighting from overriding the foyer's dim entry level
+                        continue_on_error: true
+                        action: adaptive_lighting.set_manual_control
+                        data:
+                          entity_id: switch.adaptive_lighting_hallway
+                          lights:
+                            - light.hall_main_foyer_1
+                            - light.hall_main_foyer_2
+                          manual_control: true
                       - action: light.turn_on
                         target:
                           entity_id:

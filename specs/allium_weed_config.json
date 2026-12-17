@@ -1895,11 +1895,18 @@
         "+*description: \"Light the foyer group and hall transition light*",
         "-*light.hall_foyer_switch*",
         "+*light.hall_main_foyer*",
+        "+*alias: Keep Adaptive Lighting from overriding the foyer's dim entry level",
+        "+*continue_on_error: true",
+        "+*action: adaptive_lighting.set_manual_control",
+        "+*data:",
+        "+*entity_id: switch.adaptive_lighting_hallway",
+        "+*lights:",
+        "+*manual_control: true",
         "+*action: light.turn_off",
         "+*target:"
       ],
       "classification": "foyer lighting target repair",
-      "reason": "Foyer automations and scenes target the restored Zigbee group, and targeted foyer vacancy commands omit the fade because an already-off Halo bulb can turn on during an off transition. The private mappings and render contract stay intact."
+      "reason": "Foyer automations and scenes target the restored Zigbee group, and targeted foyer vacancy commands omit the fade because an already-off Halo bulb can turn on during an off transition. The dim entry branch pauses Adaptive Lighting for the two foyer bulbs before sending the group command. The private mappings and render contract stay intact."
     }
   ]
 }
