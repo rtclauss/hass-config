@@ -38,7 +38,14 @@ def test_front_door_entry_path_uses_contact_and_mmwave_vacancy() -> None:
 def test_front_door_entry_path_is_targeted_and_preserves_manual_offs() -> None:
     block = _automation_block("front_door_light_auto_toggle")
 
-    assert "light.hall_foyer_switch" in block
+    assert "light.hall_main_foyer" in block
+    assert "light.hall_foyer_switch" not in block
+    assert (
+        "              - action: light.turn_off\n"
+        "                target:\n"
+        "                  entity_id: light.hall_main_foyer\n"
+        "              - action: input_boolean.turn_off"
+    ) in block
     assert "light.hall_transition_switch" in block
     assert "light.hall_all" not in block
     assert "brightness_pct: 20" in block
@@ -54,7 +61,7 @@ def test_front_door_entry_path_only_marks_auto_on_after_off_state_guard() -> Non
     auto_on_marker = block.index("action: input_boolean.turn_on")
     off_state_guard = block.index(
         "entity_id:\n"
-        "                  - light.hall_foyer_switch\n"
+        "                  - light.hall_main_foyer\n"
         "                  - light.hall_transition_switch\n"
         '                state: "off"'
     )
@@ -119,7 +126,7 @@ def test_garage_entry_path_targets_garage_side_lights_only() -> None:
     assert "light.hall_transition_switch" in block
     assert "light.hall_garage_laundry_switch" in block
     assert "light.garage_overhead_switch" in block
-    assert "light.hall_foyer_switch" not in block
+    assert "light.hall_main_foyer" not in block
     assert "light.hall_all" not in block
 
 

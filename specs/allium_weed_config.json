@@ -1882,6 +1882,24 @@
       ],
       "classification": "non-privacy window reporting change",
       "reason": "Issue #1242 (https://github.com/rtclauss/hass-config/issues/1242) / PR #1305 (https://github.com/rtclauss/hass-config/pull/1305): adds binary_sensor.window_contacts_unreported (roster from the public custom_templates/window_reporting.jinja macro), its local persistent notice, and unreported-window wording in the rain and pressure warnings. No @@PRIVATE markers, private values, manifest entries, renderer targets, or rendered-output handling change. specs/private_runtime_config.allium is intentionally not edited; covered by tests/test_window_contacts_unreported.py and tests/test_actionable_notifications.py."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/light.yaml.tmpl",
+        "private_templates/trips.yaml.tmpl",
+        "private_templates/zone.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*description: \"Light the foyer and hall transition switches*",
+        "+*description: \"Light the foyer group and hall transition light*",
+        "-*light.hall_foyer_switch*",
+        "+*light.hall_main_foyer*",
+        "+*action: light.turn_off",
+        "+*target:"
+      ],
+      "classification": "foyer lighting target repair",
+      "reason": "Foyer automations and scenes target the restored Zigbee group, and targeted foyer vacancy commands omit the fade because an already-off Halo bulb can turn on during an off transition. The private mappings and render contract stay intact."
     }
   ]
 }

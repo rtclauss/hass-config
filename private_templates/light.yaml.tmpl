@@ -476,7 +476,7 @@ automation:
 
   - id: front_door_light_auto_toggle
     alias: front_door_light_auto_toggle
-    description: "Light the foyer and hall transition switches when the front door opens (20% at night or while someone is in bed, adaptive otherwise), and turn them off two minutes after the front path goes quiet if this automation turned them on."
+    description: "Light the foyer group and hall transition light when the front door opens (20% at night or while someone is in bed, adaptive otherwise), and turn them off two minutes after the front path goes quiet if this automation turned them on."
     mode: restart
     trace:
       stored_traces: 10
@@ -510,7 +510,7 @@ automation:
                 id: front-door-opened
               - condition: state
                 entity_id:
-                  - light.hall_foyer_switch
+                  - light.hall_main_foyer
                   - light.hall_transition_switch
                 state: "off"
             sequence:
@@ -527,7 +527,7 @@ automation:
                       - action: light.turn_on
                         target:
                           entity_id:
-                            - light.hall_foyer_switch
+                            - light.hall_main_foyer
                             - light.hall_transition_switch
                         data:
                           brightness_pct: 20
@@ -537,7 +537,7 @@ automation:
                     data:
                       adaptive_switch: switch.adaptive_lighting_hallway
                       lights:
-                        - light.hall_foyer_switch
+                        - light.hall_main_foyer
                         - light.hall_transition_switch
                       transition: 1
               - action: input_boolean.turn_on
@@ -566,10 +566,12 @@ automation:
               - action: light.turn_off
                 target:
                   entity_id:
-                    - light.hall_foyer_switch
                     - light.hall_transition_switch
                 data:
                   transition: 5
+              - action: light.turn_off
+                target:
+                  entity_id: light.hall_main_foyer
               - action: input_boolean.turn_off
                 target:
                   entity_id: input_boolean.front_door_auto_on
@@ -1661,10 +1663,12 @@ automation:
               - action: script.hallway_lights_turn_off
                 data:
                   lights:
-                    - light.hall_foyer_switch
                     - light.hall_transition_switch
                     - light.hall_stairway_bulbs
                   transition: 5
+              - action: light.turn_off
+                target:
+                  entity_id: light.hall_main_foyer
           - conditions:
               - condition: trigger
                 id: upstairs-motion-sensed
@@ -2435,7 +2439,7 @@ scene:
       light.hall_transition_switch:
         state: "on"
         brightness: 255
-      light.hall_foyer_switch:
+      light.hall_main_foyer:
         state: "on"
         brightness: 255
       light.hall_upstairs_switch:

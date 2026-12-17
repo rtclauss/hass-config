@@ -2411,7 +2411,7 @@ script:
           entities:
             - select.dining_room_table_switch_fancontrolmode
             - select.dining_room_wall_switch_fancontrolmode
-      # Recreate switch endpoint memberships in Zigbee groups after a reset.
+      # Recreate endpoint memberships in Zigbee groups after a reset.
       # For smart-bulb groups, endpoint 1 receives group state so the switch
       # load/LED stays in sync while endpoint 2 remains the bound controller.
       inovelli_group_membership_replay:
@@ -2447,6 +2447,10 @@ script:
               endpoint: 1
         - group: "Hall/All"
           members:
+            - device: "Hall/Main Foyer 1"
+              endpoint: 1
+            - device: "Hall/Main Foyer 2"
+              endpoint: 1
             - device: "Hall/Foyer Switch"
               endpoint: 1
             - device: "Hall/Garage Laundry Switch"
@@ -2454,6 +2458,14 @@ script:
             - device: "Hall/Transition Switch"
               endpoint: 1
             - device: "Hall/Upstairs/Switch"
+              endpoint: 1
+        - group: "Hall/Main Foyer"
+          members:
+            - device: "Hall/Foyer Switch"
+              endpoint: 1
+            - device: "Hall/Main Foyer 1"
+              endpoint: 1
+            - device: "Hall/Main Foyer 2"
               endpoint: 1
         # Bulb 1 is at the top of the stairs, bulb 6 at the bottom. The
         # switch joins on endpoint 1 for LED/state sync; the bulbs join on
@@ -2577,7 +2589,7 @@ script:
             - genOnOff
         - from: "Hall/Foyer Switch"
           from_endpoint: 2
-          to: "Hall/All"
+          to: "Hall/Main Foyer"
           clusters:
             - genLevelCtrl
             - genOnOff

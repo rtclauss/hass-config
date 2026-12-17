@@ -52,7 +52,15 @@ def test_every_hallway_vacancy_branch_turns_off_actual_stairway_bulbs(
 ) -> None:
     automation = _automation("packages/light.yaml", automation_id)
     branch = automation["action"][0]["choose"][branch_index]
-    assert not [node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"]
+    direct_off = [
+        node for node in _walk(branch["sequence"]) if node.get("action") == "light.turn_off"
+    ]
+    if (automation_id, branch_index) == ("toggle_hallway_day", 1):
+        assert direct_off == [
+            {"action": "light.turn_off", "target": {"entity_id": "light.hall_main_foyer"}}
+        ]
+    else:
+        assert direct_off == []
     actions = [
         node for node in _walk(branch["sequence"])
         if node.get("action") == "script.hallway_lights_turn_off"
