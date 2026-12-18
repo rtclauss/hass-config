@@ -510,3 +510,28 @@ def test_house_transition_media_grouping_is_idempotent() -> None:
     assert "Reform full group only if not already correctly formed" in block
     assert "stop:" not in block
     assert block.count("state_attr('media_player.ma_bedroom', 'group_members') | default([])") >= 2
+
+
+def test_arrival_music_accepts_recent_driving_only_with_privacy_checks() -> None:
+    zone = yaml.load(ZONE_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    recent = next(
+        sensor
+        for group in zone["template"]
+        for sensor in group.get("binary_sensor", [])
+        if sensor.get("unique_id") == "arrival_recent_driving"
+    )
+    assert recent["state"] == "{{ is_state('sensor.wethop_activity', 'Automotive') }}"
+    assert recent["delay_off"] == {"minutes": "5"}
+
+    music = next(
+        item for item in zone["automation"] if item.get("id") == "play_spotify_when_i_get_home"
+    )
+    guest, bed, driving = music["condition"]
+    assert (guest["entity_id"], guest["state"]) == ("input_boolean.guest_mode", "off")
+    assert (bed["entity_id"], bed["state"]) == ("binary_sensor.bayesian_bed_occupancy", "off")
+    assert driving["condition"] == "or"
+    assert driving["conditions"] == [
+        {"condition": "state", "entity_id": "sensor.wethop_activity", "state": "Automotive"},
+        {"condition": "state", "entity_id": recent["default_entity_id"], "state": "on"},
+    ]
+    assert music["action"][0]["target"]["entity_id"] == "script.spotify_arrival"
