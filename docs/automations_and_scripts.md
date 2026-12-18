@@ -1036,7 +1036,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `default_arrive_home` | default_arrive_home | single | Default arrival handler: run the contextual arrival transition when the resident drives home and nobody is in bed. |
 | `input_boolean_tracker_on` | input_boolean_tracker_on | single | Mirror the Bayesian resident-home sensor into its input_boolean when the resident arrives. |
 | `input_boolean_tracker_off` | input_boolean_tracker_off | single | Clear the resident-home boolean and record the empty-house time when a Bayesian departure is signalled. |
-| `play_spotify_when_i_get_home` | play_spotify_when_i_get_home | single | Start arrival music and notify everyone when the resident drives home and nobody is in bed (skipped in guest mode). |
+| `play_spotify_when_i_get_home` | play_spotify_when_i_get_home | single | Start music and notify everyone on arrival while driving or within five minutes of stopping, unless guest mode is on or the bed is occupied. |
 | `turn_on_lights_at_night_when_i_get_home` | turn_on_lights_at_night_when_i_get_home | single | At night, run the contextual arrival lighting transition, send vacuums back to base, and clear long-range travel when the resident arrives. |
 | `turn_on_bedroom_lights_at_night_when_i_get_home` | turn_on_bedroom_lights_at_night_when_i_get_home | single | Late at night, run the bedroom-prep arrival transition when the resident arrives and nobody is in bed. |
 | `return_home_from_specific_location` | return_home_from_specific_location | single | Resume the thermostat program and notify everyone when the resident leaves one of the configured distant locations to head home. |
