@@ -1,0 +1,77 @@
+name: Claude Code Review
+
+# Automatic Claude review on every non-draft PR opened from this repository.
+# Authenticates with whichever repo secret is set: CLAUDE_CODE_OAUTH_TOKEN
+# (from `claude setup-token`) or ANTHROPIC_API_KEY.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: claude-code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Claude Review
+    # Secrets are not available to fork PRs, and drafts are reviewed once they
+    # are marked ready.
+    if: >-
+      ${{
+        github.event.pull_request.draft == false &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      id-token: write
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Review PR
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          use_sticky_comment: true
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            BASE BRANCH: ${{ github.event.pull_request.base.ref }}
+
+            Review this pull request. The PR branch is already checked out.
+
+            Read AGENTS.md first and follow its "Review guidelines" section:
+            skip vendored `custom_components/**` (except `custom_components/smartcat/`),
+            and if the PR only touches vendored integrations, say it is a
+            vendored-integration refresh and stop. AGENTS.md also names the
+            source-of-truth docs and Allium specs for each area (room intent,
+            alarm/wake-up, night routines, diffusers, private runtime config,
+            dashboards, e-ink displays, Music Assistant). Read the ones the diff
+            touches and flag behavior that contradicts them.
+
+            Focus on correctness bugs in Home Assistant YAML, Jinja templates,
+            ESPHome, AppDaemon, Python scripts and tests: wrong entity ids or
+            services, broken triggers/conditions, template errors with
+            unavailable/unknown states, privacy leaks of secrets or private
+            values into public files, and missing or wrong tests. Skip style nits.
+
+            Use `gh pr diff` and `gh pr view` to read the change. Post each
+            specific issue as an inline comment with
+            mcp__github_inline_comment__create_inline_comment. Then post one
+            short top-level summary with `gh pr comment`; if you found nothing
+            worth changing, say the review is clean.
+
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Glob,Grep"
