@@ -1000,7 +1000,7 @@ missing or this file is stale. Topic docs in `docs/` and the Allium specs in
 | `reset_inovelli_config` | reset_inovelli_config | single | Reapply the standard Inovelli switch configuration when the reset button helper is pressed. |
 | `enforce_hall_transition_mmwave_ha_control` | enforce_hall_transition_mmwave_ha_control | restart | Keep the Hall/Transition Switch's firmware occupancy-to-load control disabled so Home Assistant can enforce bed-occupancy lighting policy. |
 | `sync_trip_mode_inovelli_leds` | sync_trip_mode_inovelli_leds | single | Keep all Inovelli LED bars dark during trips and restore the normal LED profile when trip mode clears. |
-| `reconfigure_z2m_and_vacuums_on_startup` | reconfigure_z2m_and_vacuums_on_startup | single | At startup, reload the Valetudo MQTT configuration for each available vacuum with bounded retries. |
+| `reconfigure_valetudo_vacuums_on_startup` | reconfigure_valetudo_vacuums_on_startup | single | At startup, reload the Valetudo MQTT configuration for each available vacuum with bounded retries. |
 
 ### Scripts
 

@@ -135,15 +135,18 @@ automation:
               - condition: trigger
                 id: suspected
             sequence:
+              # Read the snapshot that fired the trigger (#1261): the sensor only
+              # carries these attributes while on, so state_attr() reads made
+              # Spook report unknown attributes while it is off.
               - action: notify.all
                 data:
                   title: A new cat is using the Litter-Robot
                   message: >-
-                    {{ state_attr('binary_sensor.smart_cat_new_cat_suspected', 'weigh_ins') }}
+                    {{ trigger.to_state.attributes.weigh_ins | default('?') }}
                     weigh-ins over
-                    {{ state_attr('binary_sensor.smart_cat_new_cat_suspected', 'days') }}
+                    {{ trigger.to_state.attributes.days | default('?') }}
                     days at about
-                    {{ state_attr('binary_sensor.smart_cat_new_cat_suspected', 'median_lbs') }} lb
+                    {{ trigger.to_state.attributes.median_lbs | default('?') }} lb
                     match no known cat. Add the cat with the smartcat.add_cat action
                     (a name is enough).
                   data:
