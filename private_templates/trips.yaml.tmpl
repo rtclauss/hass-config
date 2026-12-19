@@ -1517,7 +1517,6 @@ automation:
               continue_on_error: true
               target:
                 entity_id:
-                  - switch.livingroom_motion_detection
                   - switch.tikiroomcam_tikiroom_motion_detection
             - alias: "still a guest visit"
               condition: and
@@ -1541,7 +1540,6 @@ automation:
             - wait_template: >-
                 {{ is_state('alarm_control_panel.home_alarm', 'disarmed')
                    and is_state('switch.basement_water_shutoff', 'on')
-                   and is_state('switch.livingroom_motion_detection', 'off')
                    and is_state('switch.tikiroomcam_tikiroom_motion_detection', 'off')
                    and states('vacuum.valetudo_den') in ['docked', 'idle']
                    and states('vacuum.x40_ultra') in ['docked', 'idle'] }}
@@ -1567,7 +1565,6 @@ automation:
                   value_template: >-
                     {{ is_state('alarm_control_panel.home_alarm', 'disarmed')
                        and is_state('switch.basement_water_shutoff', 'on')
-                       and is_state('switch.livingroom_motion_detection', 'off')
                        and is_state('switch.tikiroomcam_tikiroom_motion_detection', 'off')
                        and states('vacuum.valetudo_den') in ['docked', 'idle']
                        and states('vacuum.x40_ultra') in ['docked', 'idle'] }}
@@ -1587,8 +1584,7 @@ automation:
           title: "Guest visit: house NOT ready"
           message: >-
             Front door unlocked but the alarm is {{ states('alarm_control_panel.home_alarm') }},
-            the water is {{ states('switch.basement_water_shutoff') }}, living-room camera
-            motion is {{ states('switch.livingroom_motion_detection') }} and Tiki-room camera
+            the water is {{ states('switch.basement_water_shutoff') }} and Tiki-room camera
             motion is {{ states('switch.tikiroomcam_tikiroom_motion_detection') }}.
             The guest may trigger the alarm, be photographed, have no water, or meet a vacuum that has not docked (den {{ states('vacuum.valetudo_den') }}, X40 {{ states('vacuum.x40_ultra') }}).
           # Fixing this means disarming or restoring water, so the buttons open
@@ -1711,12 +1707,10 @@ automation:
               continue_on_error: true
               target:
                 entity_id:
-                  - switch.livingroom_motion_detection
                   - switch.tikiroomcam_tikiroom_motion_detection
             - wait_template: >-
                 {{ is_state('switch.basement_water_shutoff', 'off')
                    and states('alarm_control_panel.home_alarm') in ['arming', 'armed_away']
-                   and is_state('switch.livingroom_motion_detection', 'on')
                    and is_state('switch.tikiroomcam_tikiroom_motion_detection', 'on') }}
               timeout: "00:00:20"
               continue_on_timeout: true
@@ -1740,7 +1734,6 @@ automation:
                   value_template: >-
                     {{ is_state('switch.basement_water_shutoff', 'off')
                        and states('alarm_control_panel.home_alarm') in ['arming', 'armed_away']
-                       and is_state('switch.livingroom_motion_detection', 'on')
                        and is_state('switch.tikiroomcam_tikiroom_motion_detection', 'on') }}
               then:
                 - action: input_boolean.turn_off
@@ -1761,8 +1754,7 @@ automation:
           title: "Guest visit: house NOT secured"
           message: >-
             Front door locked but the water is {{ states('switch.basement_water_shutoff') }},
-            the alarm is {{ states('alarm_control_panel.home_alarm') }}, living-room camera
-            motion is {{ states('switch.livingroom_motion_detection') }} and Tiki-room camera
+            the alarm is {{ states('alarm_control_panel.home_alarm') }} and Tiki-room camera
             motion is {{ states('switch.tikiroomcam_tikiroom_motion_detection') }}. Visit flag kept;
             it retries on the next lock event.
           data:

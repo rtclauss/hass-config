@@ -270,7 +270,7 @@ def test_departure_integrity_summarizes_all_remaining_exceptions() -> None:
     assert "lock.front_door_lock" in block
     assert "cover.garage_door" in block
     assert "media_player.lg_webos_smart_tv" in block
-    assert "switch.livingroom_motion_detection" in block
+    assert "switch.livingroom_motion_detection" not in block
     assert "switch.tiki_room_camera" in block
     assert "interior_lights_on" in block
     assert "fans_on" in block
