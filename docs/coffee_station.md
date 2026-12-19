@@ -31,7 +31,8 @@ Brewer facts are from the Moccamaster owner manual and the KBGT product page
 ```
 RODRET ──Z2M──▶ sensor.coffee_station_remote_action ─┬─▶ AppDaemon coffee_station (state machine)
 Dashboard ──▶ input_button.coffee_*  ────────────────┤        │  publishes sensor/binary_sensor.coffee_*
-Phone ──▶ mobile_app_notification_action ────────────┤        │  writes counters / input_number / input_datetime
+Phone ──▶ mobile_app_notification_action ────────────┤
+Siri ──▶ script.make_coffee ──▶ input_button.coffee_voice_brew ┤        │  writes counters / input_number / input_datetime
 Bed / presence / vacation / plug / power / voltage ──┘        ▼
                                                      switch.coffee_maker (Matter plug)
                                                                ▲
@@ -265,6 +266,61 @@ still applies to a guest's brew:
 - the 12-minute limit, confirmed shutdown, the stuck-relay check, and the
   AppDaemon-independent YAML stop path and watchdog all still apply.
 
+## Siri: "make coffee"
+
+The owner asked on 2026-12-19 for "Siri, make coffee", "Siri, make some
+coffee" and "Siri, turn on coffee maker" to switch the coffee maker on and
+brew. Saying it is the owner's confirmation that the brewer is prepared
+(water, filter, grounds, empty carafe, brewer switch ON), the same
+confirmation that arming gives, so a voice request **brews now without a
+prior arming**.
+
+**Path:** Siri → `script.make_coffee` → `input_button.coffee_voice_brew` →
+AppDaemon (`voice_brew` request, source `Siri`) → plug ON. The script never
+switches the plug itself, so the rule that only the app turns the coffee maker
+on still holds. Siri switching the Eve plug *directly* (an Apple Home accessory
+for the plug) is still a manual activation and is switched straight back off.
+
+| Station state | A voice request |
+| --- | --- |
+| idle, ready, cancelled | Brews now, if you are home (or guests are present) |
+| armed, waiting | Brews now and uses up the arming |
+| starting, brewing, draining | Ignored (one brew at a time) |
+| fault | Refused: acknowledge the fault first |
+| unavailable, or any device problem | Refused with the reason |
+
+Every brew-now rule still applies: plug healthy, off and drawing nothing,
+power-on behavior OFF, fresh telemetry, home presence and no vacation or trip
+mode (relaxed only while guests are present, as in *Guest mode*), and every
+supervision timer, the 12-minute limit and the YAML watchdog. Home presence is
+required because Siri on a phone works from anywhere, and nobody away from the
+house can check the brewer. A refusal arrives as the usual "Coffee maker not
+changed" notice; Siri itself only says that the request was sent. Set
+`allow_voice_brew: false` in the app block to turn voice brewing off.
+
+### Setting up the phrases
+
+Siri handles "turn on …" with Apple Home and runs a Shortcut when its name is
+said ("Hey Siri, *shortcut name*").
+
+1. **"Turn on coffee maker":** in Settings → Devices & services → HomeKit
+   Bridge → Configure, add `script.make_coffee` to the bridge's included
+   entities (scripts are exposed as switches). In the Home app, name that
+   accessory **Coffee maker** and put it in the Kitchen.
+   * If the Eve Energy plug is also in Apple Home (Matter multi-admin), rename
+     it to something Siri will not match, such as **Coffee plug**, or remove it
+     from Apple Home. Otherwise Siri may switch the plug directly, and the app
+     switches it straight back off.
+2. **"Make coffee" and "Make some coffee":** in the Shortcuts app, create one
+   shortcut for each phrase, named exactly **Make Coffee** and **Make Some
+   Coffee**. Each has one action: either Home → *Control Home* → turn on
+   **Coffee maker** (the bridged script), or Home Assistant → *Perform
+   action* → `script.turn_on` with `entity_id: script.make_coffee`. Avoid
+   names that start with "turn on" or "open": Siri tends to route those to
+   Apple Home instead of the shortcut.
+3. Test each phrase on an iPhone and on a HomePod with the brewer prepared,
+   standing at the brewer, then press OFF on the remote to stop.
+
 ## RODRET button mapping
 
 | Button | Z2M action | Behavior |
@@ -350,7 +406,7 @@ going unavailable, and manual plug activation.
 | Requirement | Implementation |
 | --- | --- |
 | Power-on behavior OFF | The app sets `select.coffee_maker_power_on_behavior` to `off` and refuses to arm until it reads `off`. (Live value at discovery: **`previous`**.) |
-| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins. It survives a restart only under the safe-recovery conditions in *Arming lifecycle*, and a restore can never start a brew by itself. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). **Exception (owner request):** while guests are present, brew-now and a manual plug-on need no arming; see *Guest mode*. |
+| Explicit one-time arming | Arming is required for every automatic brew and for brew-now. It is consumed when brewing begins. It survives a restart only under the safe-recovery conditions in *Arming lifecycle*, and a restore can never start a brew by itself. A plug switched on any other way is switched back off (default `manual_activation_policy: shutoff`). **Exceptions (owner requests):** while guests are present, brew-now and a manual plug-on need no arming; see *Guest mode*. A Siri "make coffee" while you are home needs no arming; see *Siri*. |
 | Home presence | Required to arm and re-checked before starting. Leaving home disarms and (by default) stops an active brew. |
 | Device availability + recent telemetry | Checked before arming and before starting; supervised while energized. |
 | No unattended retries | A failed or short brew latches a fault. Nothing retries a brew. |
@@ -418,7 +474,7 @@ the repo's equivalents of the proposed names.
 | Proposed | Implemented |
 | --- | --- |
 | `input_boolean.coffee_armed` | `binary_sensor.coffee_armed` (app-owned: a persisted boolean could be restored after a restart, which is forbidden) |
-| `button.coffee_arm` / `brew_now` / `stop` / `reset_maintenance` | `input_button.coffee_arm`, `coffee_brew_now`, `coffee_stop`, `coffee_reset_maintenance`, plus `coffee_acknowledge_fault` |
+| `button.coffee_arm` / `brew_now` / `stop` / `reset_maintenance` | `input_button.coffee_arm`, `coffee_brew_now`, `coffee_stop`, `coffee_reset_maintenance`, plus `coffee_acknowledge_fault` and `coffee_voice_brew` (pressed only by `script.make_coffee`, the Siri entry point) |
 | `counter.coffee_total_brews` | `counter.coffee_total_brews` |
 | `sensor.coffee_brews_since_descale` | `counter.coffee_brews_since_descale` |
 | — | `counter.coffee_failed_brews` (failed or interrupted) |

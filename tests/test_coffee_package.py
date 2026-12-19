@@ -201,3 +201,14 @@ def test_dashboard_registered_and_stop_always_visible():
         if entity and entity.split(".")[0] in ("input_button", "counter", "input_number", "input_datetime"):
             domain, key = entity.split(".")
             assert key in pkg[domain], entity
+
+
+def test_siri_script_only_asks_the_app():
+    pkg = _package()
+    app = _app_block()
+    script = pkg["script"]["make_coffee"]
+    assert script["sequence"] == [{"action": "input_button.press",
+                                   "target": {"entity_id": "input_button.coffee_voice_brew"}}]
+    assert app["voice_brew_button"] == "input_button.coffee_voice_brew"
+    assert "coffee_voice_brew" in pkg["input_button"]
+    assert app["allow_voice_brew"] is True
