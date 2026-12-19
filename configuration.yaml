@@ -42,6 +42,11 @@ logger:
     # Temporary: blind-forensics diagnostic (see packages/blind_forensics.yaml).
     # Remove once the unexpected Owner Suite blind opener is identified.
     homeassistant.components.cover: debug
+    # rest_command logs the full request body of every 4xx/5xx reply at
+    # warning level, and the Valetudo MQTT reload bodies carry the MQTT
+    # password (#1274). script.reload_valetudo_mqtt_with_retry reports its own
+    # failures with the HTTP status, so keep only errors from rest_command.
+    homeassistant.components.rest_command: error
   # logs:
   #   custom_components.adaptive_lighting: debug
   #  default: warn
