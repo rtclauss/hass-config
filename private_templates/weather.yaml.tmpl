@@ -3614,70 +3614,28 @@ template:
     - name: active_weather_entity_id
       unique_id: active_weather_entity_id
       icon: mdi:weather-partly-cloudy
+      # Weather entities lost their `forecast` state attribute in HA 2024.3,
+      # so pick the provider by availability. Hourly rows come from the
+      # native forecast cache in packages/weather_forecast_cache.yaml (#1315).
       state: >-
         {% set preferred = 'weather.tomorrow_io_@@PRIVATE:zone_02_name_slug@@_daily' %}
-        {% set preferred_forecast = state_attr(preferred, 'forecast') or [] %}
-        {% if preferred_forecast | count > 0 %}
+        {% if states(preferred) not in ['unavailable', 'unknown'] %}
           {{ preferred }}
         {% else %}
-          {% set chosen = namespace(entity_id='') %}
-          {% for weather in states.weather %}
-            {% set forecast = state_attr(weather.entity_id, 'forecast') or [] %}
-            {% if forecast | count > 0 and chosen.entity_id == '' %}
-              {% set chosen.entity_id = weather.entity_id %}
-            {% endif %}
-          {% endfor %}
-          {{ chosen.entity_id or preferred }}
+          {% set fallback = states.weather
+               | rejectattr('state', 'in', ['unavailable', 'unknown'])
+               | map(attribute='entity_id') | list %}
+          {{ fallback | first if fallback else preferred }}
         {% endif %}
       attributes:
         temperature: >-
-          {% set preferred = 'weather.tomorrow_io_@@PRIVATE:zone_02_name_slug@@_daily' %}
-          {% set preferred_forecast = state_attr(preferred, 'forecast') or [] %}
-          {% if preferred_forecast | count > 0 %}
-            {% set weather_entity = preferred %}
-          {% else %}
-            {% set chosen = namespace(entity_id='') %}
-            {% for weather in states.weather %}
-              {% set forecast = state_attr(weather.entity_id, 'forecast') or [] %}
-              {% if forecast | count > 0 and chosen.entity_id == '' %}
-                {% set chosen.entity_id = weather.entity_id %}
-              {% endif %}
-            {% endfor %}
-            {% set weather_entity = chosen.entity_id or preferred %}
-          {% endif %}
-          {{ state_attr(weather_entity, 'temperature') | int(default=0) }}
+          {{ state_attr(states('sensor.active_weather_entity_id'), 'temperature') | int(default=0) }}
         humidity: >-
-          {% set preferred = 'weather.tomorrow_io_@@PRIVATE:zone_02_name_slug@@_daily' %}
-          {% set preferred_forecast = state_attr(preferred, 'forecast') or [] %}
-          {% if preferred_forecast | count > 0 %}
-            {% set weather_entity = preferred %}
-          {% else %}
-            {% set chosen = namespace(entity_id='') %}
-            {% for weather in states.weather %}
-              {% set forecast = state_attr(weather.entity_id, 'forecast') or [] %}
-              {% if forecast | count > 0 and chosen.entity_id == '' %}
-                {% set chosen.entity_id = weather.entity_id %}
-              {% endif %}
-            {% endfor %}
-            {% set weather_entity = chosen.entity_id or preferred %}
-          {% endif %}
-          {{ state_attr(weather_entity, 'humidity') | int(default=0) }}
+          {{ state_attr(states('sensor.active_weather_entity_id'), 'humidity') | int(default=0) }}
+        forecast_source: >-
+          {{ state_attr('sensor.weather_hourly_forecast', 'source') or '' }}
         forecast_json: >-
-          {% set preferred = 'weather.tomorrow_io_@@PRIVATE:zone_02_name_slug@@_daily' %}
-          {% set preferred_forecast = state_attr(preferred, 'forecast') or [] %}
-          {% if preferred_forecast | count > 0 %}
-            {% set weather_entity = preferred %}
-          {% else %}
-            {% set chosen = namespace(entity_id='') %}
-            {% for weather in states.weather %}
-              {% set forecast = state_attr(weather.entity_id, 'forecast') or [] %}
-              {% if forecast | count > 0 and chosen.entity_id == '' %}
-                {% set chosen.entity_id = weather.entity_id %}
-              {% endif %}
-            {% endfor %}
-            {% set weather_entity = chosen.entity_id or preferred %}
-          {% endif %}
-          {{ (state_attr(weather_entity, 'forecast') or []) | tojson }}
+          {{ (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | tojson }}
 
     - name: outside_humidity
       unique_id: outside_humidity
@@ -3695,7 +3653,7 @@ template:
       unique_id: precip_next_15m
       unit_of_measurement: "%"
       state: >-
-        {% set forecasts = (state_attr('sensor.active_weather_entity_id', 'forecast_json') | default('[]', true) | from_json) | sort(attribute='datetime') %}
+        {% set forecasts = (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | sort(attribute='datetime') %}
         {% set ns = namespace(probability = -1) %}
         {% for forecast in forecasts %}
           {% if as_datetime(forecast.datetime) < (utcnow() + timedelta(minutes=15)) %}
@@ -3712,7 +3670,7 @@ template:
       unique_id: precip_next_12h
       unit_of_measurement: "%"
       state: >-
-        {% set forecasts = (state_attr('sensor.active_weather_entity_id', 'forecast_json') | default('[]', true) | from_json) | sort(attribute='datetime') %}
+        {% set forecasts = (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | sort(attribute='datetime') %}
         {% set window_start = utcnow() + timedelta(minutes=5) %}
         {% set window_end = utcnow() + timedelta(hours=12) %}
         {% set ns = namespace(probability = -1) %}
@@ -3729,7 +3687,7 @@ template:
       unique_id: precip_next_1hr
       unit_of_measurement: "%"
       state: >-
-        {% set forecasts = (state_attr('sensor.active_weather_entity_id', 'forecast_json') | default('[]', true) | from_json) | sort(attribute='datetime') %}
+        {% set forecasts = (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | sort(attribute='datetime') %}
         {% set ns = namespace(probability = -1) %}
         {% for forecast in forecasts %}
           {% if as_datetime(forecast.datetime) < (utcnow() + timedelta(hours=2)) %}
@@ -3746,7 +3704,7 @@ template:
       unique_id: precip_next_6hr
       unit_of_measurement: "%"
       state: >-
-        {% set forecasts = (state_attr('sensor.active_weather_entity_id', 'forecast_json') | default('[]', true) | from_json) | sort(attribute='datetime') %}
+        {% set forecasts = (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | sort(attribute='datetime') %}
         {% set ns = namespace(probability = -1) %}
         {% for forecast in forecasts %}
           {% if as_datetime(forecast.datetime) < (utcnow() + timedelta(hours=6)) %}

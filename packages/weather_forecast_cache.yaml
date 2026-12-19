@@ -1,0 +1,134 @@
+# Home Assistant package for the shared hourly forecast cache.
+# Weather entities stopped exposing a `forecast` state attribute in HA 2024.3,
+# so the precipitation sensors (packages/weather.yaml) and the Inky fallback
+# had been reading an empty list (#1315). This cache calls the native
+# `weather.get_forecasts` action instead and keeps the result as an attribute.
+#
+# State: number of hourly rows, or `unavailable` when no provider answered.
+# A dry forecast is rows with precipitation_probability 0; missing data is
+# zero rows, which the consumers report as their -1 sentinel.
+
+################################################################
+## Packages / Weather forecast cache
+################################################################
+
+homeassistant:
+  customize:
+    sensor.weather_hourly_forecast:
+      friendly_name: Hourly forecast cache
+      icon: mdi:weather-partly-cloudy
+
+template:
+  - trigger:
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/15"
+      - trigger: state
+        entity_id: sensor.active_weather_entity_id
+    action:
+      - variables:
+          # The active entity first, then every other weather entity that is
+          # available and supports hourly forecasts (feature bit 2).
+          candidates: >-
+            {% set active = states('sensor.active_weather_entity_id') %}
+            {% set ns = namespace(ids=[]) %}
+            {% for w in states.weather
+                 | rejectattr('state', 'in', ['unavailable', 'unknown'])
+                 | sort(attribute='entity_id') %}
+              {% if (w.attributes.supported_features | int(0)) | bitwise_and(2) %}
+                {% set ns.ids = ns.ids + [w.entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {% if active in ns.ids %}
+              {{ [active] + (ns.ids | reject('eq', active) | list) }}
+            {% else %}
+              {{ ns.ids }}
+            {% endif %}
+      - variables:
+          hourly_response: {}
+      # The active provider alone first: one failing provider in a combined
+      # call fails the whole call. The others are asked only if it returns
+      # nothing.
+      - if:
+          - condition: template
+            value_template: "{{ candidates | count > 0 }}"
+        then:
+          - action: weather.get_forecasts
+            continue_on_error: true
+            target:
+              entity_id: "{{ candidates[0] }}"
+            data:
+              type: hourly
+            response_variable: primary_response
+          - variables:
+              hourly_response: >-
+                {{ primary_response if primary_response is defined and primary_response is mapping else {} }}
+      - if:
+          - condition: template
+            value_template: >-
+              {{ candidates | count > 1
+                 and (hourly_response.get(candidates[0], {}).get('forecast', []) | count) == 0 }}
+        then:
+          - action: weather.get_forecasts
+            continue_on_error: true
+            target:
+              entity_id: "{{ candidates[1:] }}"
+            data:
+              type: hourly
+            response_variable: fallback_response
+          - variables:
+              hourly_response: >-
+                {{ fallback_response if fallback_response is defined and fallback_response is mapping else {} }}
+    sensor:
+      - name: weather_hourly_forecast
+        unique_id: weather_hourly_forecast_cache
+        availability: >-
+          {% set ns = namespace(found=false) %}
+          {% if hourly_response is mapping %}
+            {% for entity_id in candidates %}
+              {% if (hourly_response.get(entity_id, {}).get('forecast', []) | count) > 0 %}
+                {% set ns.found = true %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {{ ns.found }}
+        state: >-
+          {% set ns = namespace(rows=[]) %}
+          {% for entity_id in candidates %}
+            {% set rows = hourly_response.get(entity_id, {}).get('forecast', []) %}
+            {% if ns.rows | count == 0 and rows | count > 0 %}
+              {% set ns.rows = rows %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.rows | count }}
+        attributes:
+          source: >-
+            {% set ns = namespace(source='') %}
+            {% for entity_id in candidates %}
+              {% if ns.source == '' and (hourly_response.get(entity_id, {}).get('forecast', []) | count) > 0 %}
+                {% set ns.source = entity_id %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.source }}
+          # Only the fields the consumers read, so the attribute stays small.
+          forecast: >-
+            {% set ns = namespace(rows=[], out=[]) %}
+            {% for entity_id in candidates %}
+              {% set rows = hourly_response.get(entity_id, {}).get('forecast', []) %}
+              {% if ns.rows | count == 0 and rows | count > 0 %}
+                {% set ns.rows = rows %}
+              {% endif %}
+            {% endfor %}
+            {% for row in ns.rows | sort(attribute='datetime') %}
+              {% set ns.out = ns.out + [{
+                'datetime': row.datetime,
+                'condition': row.condition | default(none),
+                'temperature': row.temperature | default(none),
+                'precipitation': row.precipitation | default(none),
+                'precipitation_probability': row.precipitation_probability | default(none),
+              }] %}
+            {% endfor %}
+            {{ ns.out }}

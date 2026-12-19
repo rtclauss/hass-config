@@ -132,7 +132,7 @@ def test_owner_suite_night_preview_includes_current_and_tomorrow_weather() -> No
     assert "response_variable: owner_suite_hourly_forecast" in block
     assert "daily_forecast_rows = daily_response.get(weather_entity" in block
     assert "forecast_rows = hourly_response.get(weather_entity" in block
-    assert "forecast_rows = (state_attr('sensor.active_weather_entity_id', 'forecast_json')" in block
+    assert "forecast_rows = (state_attr('sensor.weather_hourly_forecast', 'forecast') or [])" in block
     assert "tomorrow_start_ts = as_timestamp(today_at('00:00') + timedelta(days=1))" in block
     assert "forecast.temperature | int(default=none)" in block
     assert "temperature_f | round(0) | int if temperature_f is number else none" in block
