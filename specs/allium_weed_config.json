@@ -1882,6 +1882,20 @@
       ],
       "classification": "non-privacy window reporting change",
       "reason": "Issue #1242 (https://github.com/rtclauss/hass-config/issues/1242) / PR #1305 (https://github.com/rtclauss/hass-config/pull/1305): adds binary_sensor.window_contacts_unreported (roster from the public custom_templates/window_reporting.jinja macro), its local persistent notice, and unreported-window wording in the rain and pressure warnings. No @@PRIVATE markers, private values, manifest entries, renderer targets, or rendered-output handling change. specs/private_runtime_config.allium is intentionally not edited; covered by tests/test_window_contacts_unreported.py and tests/test_actionable_notifications.py."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/appdaemon_apps.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "+  # Siri \"make coffee\" (script.make_coffee): brews now without a prior",
+        "+  # arming while you are home; every other brew rule still applies.",
+        "+  voice_brew_button: input_button.coffee_voice_brew",
+        "+  allow_voice_brew: true"
+      ],
+      "classification": "non-private app config",
+      "reason": "PR #1318 (https://github.com/rtclauss/hass-config/pull/1318): adds the coffee_station voice_brew_button (input_button.coffee_voice_brew, pressed by script.make_coffee for Siri) and the allow_voice_brew boolean (owner request 2026-12-19). Public helper entity id, a boolean and comments only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact added lines are allowed."
     }
   ]
 }
