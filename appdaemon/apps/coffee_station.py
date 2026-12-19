@@ -199,6 +199,7 @@ DEFAULTS: dict[str, Any] = {
     "manual_activation_policy": "shutoff",  # or "supervise_if_home" (opt-in)
     "allow_ui_override": True,
     "ui_override_user_ids": [],
+    "allow_voice_brew": True,
     "enforce_power_on_behavior": True,
     "descale_brews": 100,
     "descale_days": 90,
@@ -249,6 +250,7 @@ class CoffeeConfig:
     manual_activation_policy: str = "shutoff"
     allow_ui_override: bool = True
     ui_override_user_ids: tuple[str, ...] = ()
+    allow_voice_brew: bool = True
     enforce_power_on_behavior: bool = True
     descale_brews: int = 100
     descale_days: float = 90
@@ -766,6 +768,7 @@ class CoffeeCore:
         handler = {
             "arm": self._request_arm,
             "brew_now": self._request_brew_now,
+            "voice_brew": self._request_voice_brew,
             "stop": self._request_stop,
             "acknowledge": self._request_acknowledge,
             "disarm": self._request_disarm,
@@ -848,6 +851,33 @@ class CoffeeCore:
             return self._refuse("brew_refused", f"Not brewing: {problem}.")
         self._start_brew(f"{source} (guest mode)" if guest_brew else source, now, automatic=False,
                          guest=self.guests)
+
+    def _request_voice_brew(self, source: str, now: datetime) -> None:
+        """A spoken "make coffee" (Siri, owner request 2026-12-19).
+
+        Saying it is the owner's confirmation that the brewer is prepared, the
+        same as arming, so it brews now without a prior arming. Armed, it uses
+        that arming. Every safety rule of a brew-now still applies, and the
+        owner must be home (or guests present): a phone can reach Siri from
+        anywhere, and nobody away can check the brewer."""
+        if self.state in ACTIVE_STATES:
+            self.last_ignored = "brew already in progress"
+            return
+        if not self.cfg.allow_voice_brew:
+            return self._refuse("brew_refused", "Voice brewing is turned off (allow_voice_brew).")
+        if self.state == FAULT:
+            return self._refuse("brew_refused",
+                                f"Acknowledge the fault first ({self.fault_reason}): hold OFF on the remote.")
+        problem = self._brew_blocker(now, guest=self.guests)
+        if problem:
+            return self._refuse("brew_refused", f"Not brewing: {problem}.")
+        if self.state in ARMED_STATES:
+            label = source
+        elif self.guests:
+            label = f"{source} (guest mode)"
+        else:
+            label = f"{source} (voice request)"
+        self._start_brew(label, now, automatic=False, guest=self.guests)
 
     def _request_stop(self, source: str, now: datetime) -> None:
         # Stop works in every state: always command the plug off, even when we
@@ -1643,6 +1673,8 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
                           ("acknowledge", "acknowledge_button"), ("reset_maintenance", "reset_maintenance_button")):
             if a.get(key):
                 self.listen_state(self._cb_button, a[key], kind=kind)
+        if a.get("voice_brew_button"):
+            self.listen_state(self._cb_button, a["voice_brew_button"], kind="voice_brew", source="Siri")
         if a.get("brews_since_descale_counter"):
             self.listen_state(self._cb_counter, a["brews_since_descale_counter"])
         self.listen_event(self._cb_notification_action, "mobile_app_notification_action")
@@ -1788,7 +1820,7 @@ class CoffeeStation(_HassBase):  # type: ignore[misc, valid-type]
     def _cb_button(self, entity, attribute, old, new, kwargs) -> None:
         if str(new).lower() in INVALID_VALUES or old is None or str(old).lower() == "unavailable":
             return  # helper (re)loading, not a press
-        self._guard(self.core.request, kwargs["kind"], "dashboard", self._now())
+        self._guard(self.core.request, kwargs["kind"], kwargs.get("source", "dashboard"), self._now())
 
     def _cb_counter(self, entity, attribute, old, new, kwargs) -> None:
         value = parse_float(new)

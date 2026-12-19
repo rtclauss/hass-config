@@ -1653,3 +1653,82 @@ def test_production_defaults_survive_the_eve_60s_power_cadence():
     assert sim.state == cs.READY
     record = [e[1] for e in sim.effects if e[0] == "record_brew"][-1]
     assert record["success"] and 300 <= record["heating_s"] <= 420
+
+
+# ---------------------------------------------------------------------------
+# Siri "make coffee" (owner request 2026-12-19): brew now without arming
+# ---------------------------------------------------------------------------
+
+
+def test_voice_brew_needs_no_arming_when_home():
+    sim = Sim(local(2026, 12, 19, 9, 0)).start()
+    sim.request("voice_brew", "Siri")
+    assert sim.state == cs.STARTING
+    assert sim.plug_commands == ["on"]
+    assert sim.core.brew.source == "Siri (voice request)"
+    sim.power(BREW_W)
+    sim.advance(10)
+    full_brew(sim)
+    assert sim.state == cs.READY
+    assert sim.plug_commands == ["on", "off"]
+
+
+def test_voice_brew_while_armed_uses_the_arming():
+    sim = armed_evening()
+    sim.request("voice_brew", "Siri")
+    assert sim.state == cs.STARTING
+    assert sim.core.armed_at is None, "arming is consumed when brewing begins"
+    assert sim.core.brew.source == "Siri"
+
+
+def test_voice_brew_repeat_during_a_brew_is_ignored():
+    sim = Sim(local(2026, 12, 19, 9, 0)).start()
+    sim.request("voice_brew", "Siri")
+    sim.request("voice_brew", "Siri")
+    assert sim.plug_commands == ["on"]
+
+
+def test_voice_brew_refused_when_away_or_on_vacation():
+    for kwargs in ({"home": False}, {"vacation": True}):
+        sim = Sim(local(2026, 12, 19, 9, 0)).start(**kwargs)
+        sim.request("voice_brew", "Siri")
+        assert sim.core.brew is None and sim.plug_commands == []
+        assert sim.notifications[-1]["kind"] == "brew_refused"
+
+
+def test_voice_brew_allowed_for_guests_with_owner_away():
+    sim = Sim(local(2026, 12, 19, 9, 0)).start(guests=True, home=False)
+    sim.request("voice_brew", "Siri")
+    assert sim.state == cs.STARTING
+    assert sim.core.brew.source == "Siri (guest mode)"
+
+
+def test_voice_brew_keeps_fault_and_device_rules():
+    sim = Sim(local(2026, 12, 19, 9, 0)).start(previous={"state": "fault", "fault_reason": "short_brew"})
+    sim.request("voice_brew", "Siri")
+    assert sim.state == cs.FAULT and sim.core.brew is None
+    assert "Acknowledge the fault" in sim.notifications[-1]["message"]
+    sim = Sim(local(2026, 12, 19, 9, 0)).start(pob="previous")
+    sim.request("voice_brew", "Siri")
+    assert sim.core.brew is None and "on" not in sim.plug_commands
+    sim = Sim(local(2026, 12, 19, 9, 0)).start()
+    sim.plug(None)  # Matter plug unreachable
+    sim.request("voice_brew", "Siri")
+    assert sim.core.brew is None and "on" not in sim.plug_commands
+
+
+def test_voice_brew_can_be_disabled():
+    sim = Sim(local(2026, 12, 19, 9, 0), allow_voice_brew=False).start()
+    sim.request("voice_brew", "Siri")
+    assert sim.core.brew is None and sim.plug_commands == []
+    assert "turned off" in sim.notifications[-1]["message"]
+
+
+def test_adapter_routes_the_voice_button_as_siri(monkeypatch, tmp_path):
+    args = {**ARGS, "voice_brew_button": "input_button.coffee_voice_brew"}
+    app = make_adapter(monkeypatch, tmp_path, HEALTHY, args=args)
+    calls = [c for c in app.listen_state.call_args_list if c.args[1] == "input_button.coffee_voice_brew"]
+    assert calls and calls[0].kwargs == {"kind": "voice_brew", "source": "Siri"}
+    app._cb_button("input_button.coffee_voice_brew", "state", "a", "b", calls[0].kwargs)
+    assert app.core.state == cs.STARTING
+    assert app.core.brew.source == "Siri (voice request)"
