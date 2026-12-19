@@ -403,10 +403,14 @@ automation:
     trace:
       stored_traces: 50
     trigger:
-      - trigger: state
-        entity_id: switch.coffee_maker
-        to: "on"
-        for: "00:15:00"
+      # Timed from the plug's own last_changed rather than a `for:` timer, so
+      # an automation reload part-way through a brew does not restart the
+      # 15-minute count (#1260). now() re-renders this once a minute.
+      - trigger: template
+        value_template: >-
+          {% set plug = states.switch.coffee_maker %}
+          {{ plug is not none and plug.state == 'on'
+             and (now() - plug.last_changed).total_seconds() >= 900 }}
         id: max_on
       - trigger: state
         entity_id: switch.coffee_maker
@@ -414,14 +418,19 @@ automation:
         to: unavailable
         for: "00:02:00"
         id: dropped_while_on
-      # One combined condition, so the 2-minute timer also starts when the
-      # switch flips to off while power is already high (stuck relay after a
-      # normal brew). No native trigger combines two entities with a duration.
+      # One combined condition, so it also fires when the switch flips to off
+      # while power is already high (stuck relay after a normal brew). The
+      # 2-minute grace comes from the switch's last_changed, which survives an
+      # automation reload (#1260); the short `for:` only filters a glitchy
+      # power reading. No native trigger combines two entities with a duration.
       - trigger: template
         value_template: >-
+          {% set plug = states.switch.coffee_maker %}
           {{ states('sensor.coffee_maker_power') | float(0) > 50
-             and not is_state('switch.coffee_maker', 'on') }}
-        for: "00:02:00"
+             and (plug is none or plug.state != 'on')
+             and (plug is none
+                  or (now() - plug.last_changed).total_seconds() >= 120) }}
+        for: "00:00:30"
         id: power_while_off
     action:
       - choose:
@@ -491,10 +500,12 @@ automation:
         timeout: "00:02:00"
         continue_on_timeout: true
       - choose:
+          # Template conditions, not state conditions: a state condition on
+          # an entity that is not registered yet raises instead of returning
+          # false, which skipped the "not reported" alert below (#1260).
           - conditions:
-              - condition: state
-                entity_id: switch.coffee_maker
-                state: "on"
+              - condition: template
+                value_template: "{{ is_state('switch.coffee_maker', 'on') }}"
             sequence:
               - continue_on_error: true
                 action: switch.turn_off
@@ -512,11 +523,8 @@ automation:
                     on, so it was switched off. Arm again if you still want
                     coffee.
           - conditions:
-              - condition: not
-                conditions:
-                  - condition: state
-                    entity_id: switch.coffee_maker
-                    state: "off"
+              - condition: template
+                value_template: "{{ not is_state('switch.coffee_maker', 'off') }}"
             sequence:
               - action: script.coffee_fault_notice
                 data:

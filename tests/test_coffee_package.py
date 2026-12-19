@@ -3,9 +3,12 @@ safety layer, the dashboard, and the apps.yaml template entry."""
 
 from __future__ import annotations
 
+import datetime
 import re
+import types
 from pathlib import Path
 
+import jinja2
 import yaml
 
 
@@ -104,15 +107,15 @@ def test_fault_notice_is_time_sensitive_with_dashboard_link():
 def test_watchdog_covers_runtime_dropout_and_phantom_power():
     auto = _automation("coffee_max_on_watchdog")
     by_id = {t["id"]: t for t in auto["trigger"]}
-    assert by_id["max_on"]["for"] == "00:15:00"
+    assert by_id["max_on"]["trigger"] == "template" and "for" not in by_id["max_on"]
+    assert "900" in by_id["max_on"]["value_template"]
     assert _app_block()["max_energized_s"] < 15 * 60
     assert by_id["dropped_while_on"]["from"] == "on" and by_id["dropped_while_on"]["to"] == "unavailable"
-    # Combined condition (power high AND switch not on) sustained, so a switch
-    # flipping to off while power is already high still starts the timer.
+    # Combined condition (power high AND switch not on), so a switch flipping
+    # to off while power is already high still fires.
     phantom = by_id["power_while_off"]
-    assert phantom["trigger"] == "template" and phantom["for"] == "00:02:00"
+    assert phantom["trigger"] == "template" and phantom["for"] == "00:00:30"
     assert "sensor.coffee_maker_power" in phantom["value_template"]
-    assert "is_state('switch.coffee_maker', 'on')" in phantom["value_template"]
     branches = {b["conditions"][0]["id"]: b["sequence"] for b in auto["action"][0]["choose"]}
     assert branches["max_on"][0]["action"] == "switch.turn_off"
     assert branches["max_on"][1]["action"] == "script.coffee_confirm_off"
@@ -212,3 +215,68 @@ def test_siri_script_only_asks_the_app():
     assert app["voice_brew_button"] == "input_button.coffee_voice_brew"
     assert "coffee_voice_brew" in pkg["input_button"]
     assert app["allow_voice_brew"] is True
+
+
+class _Plug:
+    def __init__(self, state, age_s):
+        self.state = state
+        self.last_changed = _NOW - datetime.timedelta(seconds=age_s)
+
+
+_NOW = datetime.datetime(2026, 12, 19, 12, 0, tzinfo=datetime.timezone.utc)
+
+
+class _States:
+    def __init__(self, plug, power):
+        self.switch = types.SimpleNamespace(coffee_maker=plug)
+        self._power = power
+
+    def __call__(self, entity_id):
+        if entity_id == "sensor.coffee_maker_power":
+            return self._power
+        if entity_id == "switch.coffee_maker":
+            return "unknown" if self.switch.coffee_maker is None else self.switch.coffee_maker.state
+        return "unknown"
+
+
+def _render(template, plug, power="0"):
+    states = _States(plug, power)
+    env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+    return env.from_string(template).render(
+        states=states,
+        now=lambda: _NOW,
+        is_state=lambda e, v: states(e) == v,
+    ).strip()
+
+
+def test_watchdog_timers_survive_an_automation_reload():
+    """#1260: both timers are measured from the plug's last_changed, not from
+    a `for:` timer that an automation reload restarts from zero."""
+    by_id = {t["id"]: t for t in _automation("coffee_max_on_watchdog")["trigger"]}
+    max_on = by_id["max_on"]["value_template"]
+    assert _render(max_on, _Plug("on", 14 * 60)) == "False"
+    assert _render(max_on, _Plug("on", 15 * 60)) == "True"
+    assert _render(max_on, _Plug("off", 60 * 60)) == "False"
+    assert _render(max_on, None) == "False"
+    phantom = by_id["power_while_off"]["value_template"]
+    assert _render(phantom, _Plug("off", 119), "120") == "False"
+    assert _render(phantom, _Plug("off", 120), "120") == "True"
+    assert _render(phantom, _Plug("unavailable", 600), "120") == "True"
+    assert _render(phantom, _Plug("on", 600), "120") == "False"
+    assert _render(phantom, _Plug("off", 600), "10") == "False"
+    assert _render(phantom, None, "120") == "True"
+
+
+def test_startup_shutoff_alerts_when_the_plug_is_not_registered():
+    """#1260: a state condition on a missing entity raises instead of being
+    false, so the startup branches must use templates."""
+    on_branch, unknown_branch = _automation("coffee_startup_shutoff")["action"][1]["choose"]
+    for branch in (on_branch, unknown_branch):
+        assert [c["condition"] for c in branch["conditions"]] == ["template"]
+    on_t = on_branch["conditions"][0]["value_template"]
+    unknown_t = unknown_branch["conditions"][0]["value_template"]
+    assert _render(on_t, None) == "False"
+    assert _render(unknown_t, None) == "True"
+    assert _render(on_t, _Plug("on", 5)) == "True"
+    assert _render(unknown_t, _Plug("off", 5)) == "False"
+    assert _render(unknown_t, _Plug("unavailable", 5)) == "True"
