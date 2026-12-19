@@ -441,7 +441,7 @@ def test_light_package_uses_kelvin_color_temperature_keys() -> None:
 
 
 def test_valetudo_startup_reconfigure_skips_unavailable_vacuums() -> None:
-    block = _automation_block(ZIGBEE_ZWAVE_PATH, "reconfigure_z2m_and_vacuums_on_startup")
+    block = _automation_block(ZIGBEE_ZWAVE_PATH, "reconfigure_valetudo_vacuums_on_startup")
 
     assert "entity_id: vacuum.valetudo_den" in block
     assert "entity_id: vacuum.valetudo_upstairs_vacuum" not in block
@@ -543,9 +543,9 @@ def test_valetudo_startup_hands_reloads_to_non_blocking_retry_script() -> None:
     automation = next(
         item
         for item in _zigbee_zwave_package()["automation"]
-        if item["id"] == "reconfigure_z2m_and_vacuums_on_startup"
+        if item["id"] == "reconfigure_valetudo_vacuums_on_startup"
     )
-    block = _automation_block(ZIGBEE_ZWAVE_PATH, "reconfigure_z2m_and_vacuums_on_startup")
+    block = _automation_block(ZIGBEE_ZWAVE_PATH, "reconfigure_valetudo_vacuums_on_startup")
 
     # script.turn_on starts each robot's retry without waiting for it, so a
     # slow robot API never delays the den reload or later startup steps.

@@ -684,21 +684,28 @@ automation:
   - id: do_restart_garage_door_esp
     alias: do_restart_garage_door_esp
     description: "Restart the garage door opener ESP nightly at 04:00 as a preventive reliability reboot."
-    # Restarts the garage door ESPHome device daily at 04:00 to keep its
-    # MQTT connection fresh.
-    # Fixed: added continue_on_error: true so that a timeout (e.g. when the
-    # ESP is briefly offline or has already been restarted) does not mark the
-    # automation as errored. The restart is best-effort — if the device is
-    # unreachable the automation should simply complete cleanly.
+    # Restarts the garage door opener (ratgdo, ESPHome) daily at 04:00 to keep
+    # its connection fresh. The old web-server URL returned 404 after the
+    # ratgdo swap (#943), so press the device's own restart button, found from
+    # the garage door cover so no hardware id is committed. Best-effort: a
+    # missing button or an offline device completes cleanly.
     trace:
       stored_traces: 10
     trigger:
       - trigger: time
         at: "04:00:00"
-    condition: []
+    variables:
+      restart_buttons: >-
+        {{ device_entities(device_id('cover.garage_door') or '')
+           | select('match', 'button\\..*_restart$') | list }}
+    condition:
+      - condition: template
+        value_template: "{{ restart_buttons | count > 0 }}"
     action:
-      - action: rest_command.restart_garage_opener
+      - action: button.press
         continue_on_error: true
+        target:
+          entity_id: "{{ restart_buttons }}"
 
   # Max-range override plumbing. At home, tesla_departure_planner_apply owns
   # the charge limit: it triggers on input_boolean.long_range_travel and
@@ -1234,10 +1241,6 @@ light: []
 # REST Command
 ########################
 rest_command:
-  restart_garage_opener:
-    url: !secret private_garage_opener_restart_url
-    method: POST
-    payload: true
   # Forward geocoding for the departure planner. Waze still routes fine by
   # coordinate, but Waze blocked the address-autocomplete endpoint pywaze used
   # to resolve an address string (eifinger/pywaze#119, core #191329/#191667),

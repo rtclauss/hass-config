@@ -1374,10 +1374,12 @@ automation:
                 target:
                   entity_id: script.restore_inovelli_switch_leds_from_trip
 
-  - id: reconfigure_z2m_and_vacuums_on_startup
-    alias: reconfigure_z2m_and_vacuums_on_startup
+  - id: reconfigure_valetudo_vacuums_on_startup
+    alias: reconfigure_valetudo_vacuums_on_startup
     description: "At startup, reload the Valetudo MQTT configuration for each available vacuum with bounded retries."
-    # Reconfigures Zigbee2MQTT and all Valetudo vacuums after HA startup.
+    # Reloads the Valetudo vacuums' MQTT configuration after HA startup. It no
+    # longer touches Zigbee2MQTT: Koenkk/zigbee2mqtt#32258 made Z2M republish
+    # its availability on HA start, so the old Z2M step was retired (#840).
     # Main-level Valetudo reload is intentionally skipped until its current
     # endpoint is verified; the old .local hostname does not resolve from HA.
     # Each robot reload is handed to script.reload_valetudo_mqtt_with_retry via

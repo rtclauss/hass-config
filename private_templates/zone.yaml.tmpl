@@ -746,9 +746,6 @@ automation:
           payload: HOME
       - action: switch.turn_off
         target:
-          entity_id: switch.livingroom_motion_detection
-      - action: switch.turn_off
-        target:
           entity_id: switch.tiki_room_camera
 
   - id: vacuum_leave_home
@@ -958,8 +955,6 @@ scene:
         state: "on"
       light.den_all:
         state: "on"
-      switch.livingroom_motion_detection:
-        state: "off"
       switch.tiki_room_camera:
         state: "off"
 
@@ -977,8 +972,6 @@ scene:
         brightness: 220
       light.den_all:
         state: "on"
-      switch.livingroom_motion_detection:
-        state: "off"
       switch.tiki_room_camera:
         state: "off"
 
@@ -1002,8 +995,6 @@ scene:
       light.outside_front_door:
         state: "on"
         brightness: 220
-      switch.livingroom_motion_detection:
-        state: "off"
       switch.tiki_room_camera:
         state: "off"
 
@@ -1020,8 +1011,6 @@ scene:
   - id: turn_on_cameras
     name: turn_on_cameras
     entities:
-      switch.livingroom_motion_detection:
-        state: "on"
       switch.tiki_room_camera:
         state: "on"
 
@@ -1085,7 +1074,6 @@ script:
         - media_player.ma_den
         - media_player.ma_tiki_room
       departure_camera_targets:
-        - switch.livingroom_motion_detection
         - switch.tiki_room_camera
     sequence:
       - alias: "Departure integrity is disabled while guest mode is active"

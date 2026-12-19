@@ -111,9 +111,10 @@ def test_camera_security_references_use_current_entities() -> None:
         assert "switch.living_room_camera" not in text
         assert "switch.basement_camera_power" not in text
 
-    assert "switch.livingroom_motion_detection" in zone_text
+    # #823: the retired Dafang living-room switches are gone from callers.
+    assert "switch.livingroom_motion_detection" not in zone_text
     assert "switch.tiki_room_camera" in zone_text
-    assert "switch.livingroom_motion_detection" in house_mode_text
+    assert "switch.livingroom_motion_detection" not in house_mode_text
     assert "switch.tiki_room_camera" in house_mode_text
 
 
@@ -122,13 +123,15 @@ def test_camera_scenes_toggle_current_camera_controls() -> None:
     turn_on_cameras = _scene_block("turn_on_cameras")
 
     for block, state in ((arrive_home, '"off"'), (turn_on_cameras, '"on"')):
-        assert "switch.livingroom_motion_detection" in block
+        assert "switch.livingroom_motion_detection" not in block
         assert "switch.tiki_room_camera" in block
         assert f"state: {state}" in block
 
 
 def test_camera_status_groups_track_current_living_room_and_tiki_room_entities() -> None:
-    livingroom_group = _group_block(CAMERA_PATH, "livingroom_camera_status")
+    # #823: the Dafang living-room group was retired with its MQTT controls.
+    assert "livingroom_camera_status" not in CAMERA_PATH.read_text(encoding="utf-8")
+    livingroom_group = ""
     basement_group = _group_block(CAMERA_PATH, "tikiroom_camera_status")
 
     for stale_entity_id in (
@@ -143,10 +146,6 @@ def test_camera_status_groups_track_current_living_room_and_tiki_room_entities()
         assert stale_entity_id not in livingroom_group + basement_group
 
     for current_entity_id in (
-        "switch.livingroom_auto_night_detection",
-        "switch.livingroom_rtsp_server",
-        "cover.livingroom_move_left_right",
-        "cover.livingroom_move_up_down",
         "switch.tiki_room_camera",
         "switch.tikiroomcam_tikiroom_motion_detection",
         "switch.tikiroomcam_tikiroom_rtsp_server",

@@ -217,7 +217,7 @@ script:
             {% set daily_forecast_rows = daily_response.get(weather_entity, daily_response.get(preferred_weather_entity, {})).get('forecast', []) | sort(attribute='datetime') %}
             {% set forecast_rows = hourly_response.get(weather_entity, hourly_response.get(preferred_weather_entity, {})).get('forecast', []) | sort(attribute='datetime') %}
             {% if forecast_rows | count == 0 %}
-              {% set forecast_rows = (state_attr('sensor.active_weather_entity_id', 'forecast_json') | default('[]', true) | from_json) | sort(attribute='datetime') %}
+              {% set forecast_rows = (state_attr('sensor.weather_hourly_forecast', 'forecast') or []) | sort(attribute='datetime') %}
             {% endif %}
             {% set tomorrow_start_ts = as_timestamp(today_at('00:00') + timedelta(days=1)) %}
             {% set tomorrow_end_ts = as_timestamp(today_at('00:00') + timedelta(days=2)) %}

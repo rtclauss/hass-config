@@ -114,9 +114,9 @@ def test_guest_visit_disables_cameras_vetoes_vacuum_and_verifies_relock() -> Non
     unlock = _automation_block(TRIPS_PATH, "trip_guest_door_unlock_open_house")
     lock = _automation_block(TRIPS_PATH, "trip_guest_door_lock_close_house")
 
-    assert "switch.livingroom_motion_detection" in unlock
+    assert "switch.livingroom_motion_detection" not in unlock
     assert "switch.tikiroomcam_tikiroom_motion_detection" in unlock
-    assert "switch.livingroom_motion_detection" in lock
+    assert "switch.livingroom_motion_detection" not in lock
 
     for automation_id in ("vacuum_on_trip", "vacuum_flying_home"):
         block = _automation_block(TRIPS_PATH, automation_id)
@@ -143,7 +143,7 @@ def test_relock_verifies_camera_switches_before_clearing_flag() -> None:
     lock = _automation_block(TRIPS_PATH, "trip_guest_door_lock_close_house")
     verify = lock[lock.index("wait_template") : lock.index("input_boolean.turn_off")]
 
-    assert "is_state('switch.livingroom_motion_detection', 'on')" in verify
+    assert "switch.livingroom_motion_detection" not in verify
     assert "is_state('switch.tikiroomcam_tikiroom_motion_detection', 'on')" in verify
 
 
@@ -153,7 +153,7 @@ def test_unlock_verifies_water_alarm_and_cameras_before_success() -> None:
 
     assert "is_state('alarm_control_panel.home_alarm', 'disarmed')" in verify
     assert "is_state('switch.basement_water_shutoff', 'on')" in verify
-    assert "is_state('switch.livingroom_motion_detection', 'off')" in verify
+    assert "switch.livingroom_motion_detection" not in verify
     assert "is_state('switch.tikiroomcam_tikiroom_motion_detection', 'off')" in verify
     assert "repeat:" in unlock
 

@@ -52,10 +52,8 @@ def test_security_activity_dependencies_and_privacy_filter_are_preserved() -> No
 def test_physical_camera_motion_entities_use_motion_device_class() -> None:
     text = CAMERA_PACKAGE_PATH.read_text(encoding="utf-8")
 
-    for entity_id in (
-        "binary_sensor.livingroom_motion_sensor",
-        "binary_sensor.tikiroomcam_motionsensor",
-    ):
+    assert "binary_sensor.livingroom_motion_sensor" not in text  # retired Dafang (#823)
+    for entity_id in ("binary_sensor.tikiroomcam_motionsensor",):
         block = _customize_block(text, entity_id)
         assert "device_class: motion" in block
 
@@ -66,7 +64,7 @@ def test_camera_snapshot_notifications_use_the_classified_motion_entities() -> N
         "  - alias: arm_alarm", 1
     )[0]
 
-    assert "binary_sensor.livingroom_motion_sensor" in block
+    assert "binary_sensor.livingroom_motion_sensor" not in block
     assert "binary_sensor.tikiroomcam_motionsensor" in block
 
 

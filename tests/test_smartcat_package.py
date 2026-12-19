@@ -192,3 +192,12 @@ def test_visits_per_day_is_a_daily_statistics_graph():
     assert daily["type"] == "statistics-graph"
     assert (daily["period"], daily["days_to_show"], daily["stat_types"]) == ("day", 14, ["change"])
     assert daily["entities"] == ["smartcat:splashy_visits"]
+
+
+def test_new_cat_push_reads_the_trigger_snapshot():
+    """#1261: the attributes exist only while the sensor is on, so read them
+    from the trigger instead of state_attr() (a Spook false positive)."""
+    text = (Path(__file__).resolve().parents[1] / "packages" / "smartcat.yaml").read_text(encoding="utf-8")
+    assert "state_attr('binary_sensor.smart_cat_new_cat_suspected'" not in text
+    for attr in ("weigh_ins", "days", "median_lbs"):
+        assert f"trigger.to_state.attributes.{attr}" in text
