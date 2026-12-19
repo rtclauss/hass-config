@@ -37,7 +37,8 @@ hallway_lights_turn_off:
     bulbs answer an off-with-transition (moveToLevelWithOnOff level 0) while
     already off by turning ON and staying at the Adaptive Lighting level, so a
     vacancy timer firing on an already-dark hallway lit it up while someone
-    was in bed (2026-12-09). Lights that are already off get no command.
+    was in bed (2026-12-09). Skip lights that are already off and turn Hall/All
+    off without a fade because it can contain both lit and unlit bulbs.
   mode: parallel
   max: 20
   fields:
@@ -62,13 +63,21 @@ hallway_lights_turn_off:
         lights_on: >-
           {{ ([lights] if lights is string else lights)
              | select('is_state', 'on') | list }}
+        fading_lights: "{{ lights_on | reject('eq', 'light.hall_all') | list }}"
     - if:
         - condition: template
-          value_template: "{{ lights_on | count > 0 }}"
+          value_template: "{{ 'light.hall_all' in lights_on }}"
       then:
         - action: light.turn_off
           target:
-            entity_id: "{{ lights_on }}"
+            entity_id: light.hall_all
+    - if:
+        - condition: template
+          value_template: "{{ fading_lights | count > 0 }}"
+      then:
+        - action: light.turn_off
+          target:
+            entity_id: "{{ fading_lights }}"
           data:
             transition: "{{ transition | default(5) }}"
 

@@ -1896,6 +1896,31 @@
       ],
       "classification": "non-private app config",
       "reason": "PR #1318 (https://github.com/rtclauss/hass-config/pull/1318): adds the coffee_station voice_brew_button (input_button.coffee_voice_brew, pressed by script.make_coffee for Siri) and the allow_voice_brew boolean (owner request 2026-12-19). Public helper entity id, a boolean and comments only; no @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact added lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/light.yaml.tmpl",
+        "private_templates/trips.yaml.tmpl",
+        "private_templates/zone.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*description: \"Light the foyer and hall transition switches*",
+        "+*description: \"Light the foyer group and hall transition light*",
+        "-*light.hall_foyer_switch*",
+        "+*light.hall_main_foyer*",
+        "+*alias: Keep Adaptive Lighting from overriding the foyer's dim entry level",
+        "+*continue_on_error: true",
+        "+*action: adaptive_lighting.set_manual_control",
+        "+*data:",
+        "+*entity_id: switch.adaptive_lighting_hallway",
+        "+*lights:",
+        "+*manual_control: true",
+        "+*action: light.turn_off",
+        "+*target:"
+      ],
+      "classification": "foyer lighting target repair",
+      "reason": "Foyer automations and scenes target the restored Zigbee group, and targeted foyer vacancy commands omit the fade because an already-off Halo bulb can turn on during an off transition. The dim entry branch pauses Adaptive Lighting for the two foyer bulbs before sending the group command. The private mappings and render contract stay intact."
     }
   ]
 }
