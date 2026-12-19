@@ -116,7 +116,11 @@ def test_watchdog_covers_runtime_dropout_and_phantom_power():
     phantom = by_id["power_while_off"]
     assert phantom["trigger"] == "template" and phantom["for"] == "00:00:30"
     assert "sensor.coffee_maker_power" in phantom["value_template"]
-    branches = {b["conditions"][0]["id"]: b["sequence"] for b in auto["action"][0]["choose"]}
+    def _branch_id(branch):
+        first = branch["conditions"][0]
+        return first["id"] if first["condition"] == "trigger" else first["conditions"][0]["id"]
+
+    branches = {_branch_id(b): b["sequence"] for b in auto["action"][0]["choose"]}
     assert branches["max_on"][0]["action"] == "switch.turn_off"
     assert branches["max_on"][1]["action"] == "script.coffee_confirm_off"
     assert branches["max_on"][1]["data"]["confirmed_message"]
@@ -280,3 +284,25 @@ def test_startup_shutoff_alerts_when_the_plug_is_not_registered():
     assert _render(on_t, _Plug("on", 5)) == "True"
     assert _render(unknown_t, _Plug("off", 5)) == "False"
     assert _render(unknown_t, _Plug("unavailable", 5)) == "True"
+
+
+def test_watchdog_rechecks_after_a_reload_when_already_past_the_limit():
+    """#1260 review: a template trigger already true at reload never fires, so
+    a reload or start re-checks both timed conditions directly."""
+    auto = _automation("coffee_max_on_watchdog")
+    rechecks = [t for t in auto["trigger"] if t.get("id") == "recheck"]
+    assert {t["trigger"] for t in rechecks} == {"event", "homeassistant"}
+    assert any(t.get("event_type") == "automation_reloaded" for t in rechecks)
+    by_trigger = {t["id"]: t["value_template"] for t in auto["trigger"] if t["trigger"] == "template"}
+    choose = auto["action"][0]["choose"]
+    for branch, trigger_id in ((choose[0], "max_on"), (choose[2], "power_while_off")):
+        either = branch["conditions"][0]
+        assert either["condition"] == "or"
+        assert either["conditions"][0] == {"condition": "trigger", "id": trigger_id}
+        recheck = either["conditions"][1]["conditions"]
+        assert recheck[0] == {"condition": "trigger", "id": "recheck"}
+        # The recheck uses the same test as the trigger it backs up.
+        assert recheck[1]["value_template"].split() == by_trigger[trigger_id].split()
+    max_on_check = choose[0]["conditions"][0]["conditions"][1]["conditions"][1]["value_template"]
+    assert _render(max_on_check, _Plug("on", 20 * 60)) == "True"
+    assert _render(max_on_check, _Plug("on", 5 * 60)) == "False"

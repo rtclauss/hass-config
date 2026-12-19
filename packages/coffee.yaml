@@ -432,11 +432,31 @@ automation:
                   or (now() - plug.last_changed).total_seconds() >= 120) }}
         for: "00:00:30"
         id: power_while_off
+      # A template trigger only fires on a false-to-true change, so one that
+      # is already true when the automation is (re)loaded never fires. Re-check
+      # both timed conditions directly after a reload or start (#1260).
+      - trigger: event
+        event_type: automation_reloaded
+        id: recheck
+      - trigger: homeassistant
+        event: start
+        id: recheck
     action:
       - choose:
           - conditions:
-              - condition: trigger
-                id: max_on
+              - condition: or
+                conditions:
+                  - condition: trigger
+                    id: max_on
+                  - condition: and
+                    conditions:
+                      - condition: trigger
+                        id: recheck
+                      - condition: template
+                        value_template: >-
+                          {% set plug = states.switch.coffee_maker %}
+                          {{ plug is not none and plug.state == 'on'
+                             and (now() - plug.last_changed).total_seconds() >= 900 }}
             sequence:
               - continue_on_error: true
                 action: switch.turn_off
@@ -463,8 +483,21 @@ automation:
                     nothing can switch it off or watch it. Unplug the coffee
                     maker now.
           - conditions:
-              - condition: trigger
-                id: power_while_off
+              - condition: or
+                conditions:
+                  - condition: trigger
+                    id: power_while_off
+                  - condition: and
+                    conditions:
+                      - condition: trigger
+                        id: recheck
+                      - condition: template
+                        value_template: >-
+                          {% set plug = states.switch.coffee_maker %}
+                          {{ states('sensor.coffee_maker_power') | float(0) > 50
+                             and (plug is none or plug.state != 'on')
+                             and (plug is none
+                                  or (now() - plug.last_changed).total_seconds() >= 120) }}
               - condition: not
                 conditions:
                   - condition: state

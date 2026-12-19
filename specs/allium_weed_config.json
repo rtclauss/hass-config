@@ -1921,6 +1921,23 @@
       ],
       "classification": "foyer lighting target repair",
       "reason": "Foyer automations and scenes target the restored Zigbee group, and targeted foyer vacancy commands omit the fade because an already-off Halo bulb can turn on during an off transition. The dim entry branch pauses Adaptive Lighting for the two foyer bulbs before sending the group command. The private mappings and render contract stay intact."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/alerts.yaml.tmpl",
+        "private_templates/inky_displays.yaml.tmpl",
+        "travis_secrets.example.yaml"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*- switch.livingroom_motion_detection",
+        "-*- binary_sensor.livingroom_motion_sensor",
+        "-*{% set forecast_rows = (state_attr('sensor.active_weather_entity_id', 'forecast_json')*",
+        "+*{% set forecast_rows = (state_attr('sensor.weather_hourly_forecast', 'forecast') or [])*",
+        "-private_garage_opener_restart_url: http://192.0.2.40/button/restart/press"
+      ],
+      "classification": "retired entity and endpoint cleanup",
+      "reason": "PR #1320 (https://github.com/rtclauss/hass-config/pull/1320): removes the retired Dafang living-room switch and motion sensor (#823), points the Inky hourly fallback at the native forecast cache (#1315), and drops the synthetic example for the retired garage restart URL (#943). No @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact lines are allowed."
     }
   ]
 }
