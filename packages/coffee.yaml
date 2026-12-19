@@ -50,6 +50,11 @@ homeassistant:
       friendly_name: "Coffee maker max-on watchdog"
       icon: mdi:timer-alert
 
+    script.make_coffee:
+      <<: *customize
+      friendly_name: "Make coffee"
+      icon: mdi:coffee-to-go
+
     automation.coffee_startup_shutoff:
       <<: *customize
       friendly_name: "Coffee maker start-up shutoff"
@@ -65,6 +70,10 @@ input_button:
   coffee_brew_now:
     name: Brew coffee now
     icon: mdi:coffee-to-go
+  # Pressed only by script.make_coffee (Siri). Not on the dashboard.
+  coffee_voice_brew:
+    name: Make coffee (Siri)
+    icon: mdi:account-voice
   # Also handled directly by coffee_emergency_stop below.
   coffee_stop:
     name: Stop coffee
@@ -172,6 +181,28 @@ sensor:
 ## Scripts (shared by the safety layer below)
 ################################################
 script:
+  # Siri entry point (owner request 2026-12-19). Exposed to Apple Home through
+  # the HomeKit Bridge as "Coffee maker" ("Siri, turn on the coffee maker") and
+  # run by the "Make coffee" / "Make some coffee" Shortcuts. It never touches
+  # the plug: it only asks the AppDaemon app, which decides whether a brew may
+  # start and refuses with a notification when it may not.
+  make_coffee:
+    alias: Make Coffee
+    description: >-
+      Ask the coffee station to brew now (Siri / HomeKit / Shortcuts). The
+      AppDaemon app applies every brew rule: no latched fault, plug healthy and
+      off, power-on behavior OFF, fresh telemetry, and you home (or guests
+      present). It never switches the plug on itself.
+    mode: single
+    max_exceeded: silent
+    icon: mdi:coffee-to-go
+    trace:
+      stored_traces: 50
+    sequence:
+      - action: input_button.press
+        target:
+          entity_id: input_button.coffee_voice_brew
+
   coffee_unplug_alert:
     alias: Coffee Unplug Alert
     description: >-
