@@ -44,7 +44,7 @@ def test_den_ceiling_bond_reconcile_excludes_neighboring_spill_lights() -> None:
     block = _automation_block("den_ceiling_bond_state_reconcile")
 
     assert "light.den_flood_switch" in block
-    assert "light.den_lamp" in block
+    assert "light.den_couch_lamps" in block
     assert "light.kitchen_all" in block
     assert "light.tiki_room_lights_tiki_room_strip" in block
 

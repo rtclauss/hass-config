@@ -1938,6 +1938,20 @@
       ],
       "classification": "retired entity and endpoint cleanup",
       "reason": "PR #1320 (https://github.com/rtclauss/hass-config/pull/1320): removes the retired Dafang living-room switch and motion sensor (#823), points the Inky hourly fallback at the native forecast cache (#1315), and drops the synthetic example for the retired garage restart URL (#943). No @@PRIVATE markers, private values, manifest entries, renderer behavior, or rendered-output handling change. Only these exact lines are allowed."
+    },
+    {
+      "spec": "specs/private_runtime_config.allium",
+      "implementation_paths": [
+        "private_templates/ui-guest.yaml.tmpl"
+      ],
+      "allowed_changed_line_patterns": [
+        "-*entity: light.den_lamp",
+        "+*entity: light.den_couch_lamps",
+        "-*name: \"Couch Lamp\"",
+        "+*name: \"Couch Lamps\""
+      ],
+      "classification": "privacy-preserving entity reference change",
+      "reason": "PR #1323 (https://github.com/rtclauss/hass-config/pull/1323): light.den_lamp no longer exists (that outlet became light.dining_room_globe_lamp), so the guest dashboard couch-lamp button points at the new Z2M group light.den_couch_lamps. No @@PRIVATE markers, private values, manifest entries, or rendered-output handling change. specs/private_runtime_config.allium is intentionally not edited."
     }
   ]
 }
