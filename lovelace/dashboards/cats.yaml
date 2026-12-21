@@ -43,11 +43,41 @@ views:
       - type: grid
         cards:
           - type: heading
+            heading: Orren
+            icon: mdi:cat
+          - type: markdown
+            content: "{{ state_attr('sensor.orren_insight', 'summary') or 'Waiting for Smart Cat data.' }}"
+          - type: tile
+            entity: sensor.orren_insight
+            name: Pattern
+          - type: tile
+            entity: binary_sensor.orren_needs_attention
+            name: Needs attention
+          - type: tile
+            entity: sensor.orren_daily_visits
+            name: Visits today
+          - type: tile
+            entity: sensor.orren_last_visit
+            name: Last visit
+          - type: tile
+            entity: sensor.orren_average_visit_duration
+            name: Avg visit (7 d)
+          - type: tile
+            entity: sensor.orren_typical_weight
+            name: Weight (7 d)
+          - type: tile
+            entity: sensor.orren_weight_trend
+            name: Weight trend
+
+      - type: grid
+        cards:
+          - type: heading
             heading: Patterns
             icon: mdi:chart-bar
           # Native cards only: apexcharts-card overflowed the section on
           # phones and drew the hourly counts as a smoothed line (#1254).
           - type: markdown
+            # Splashy only for now; one histogram per cat would crowd the section.
             title: Time of visits (last 30 days)
             content: |-
               {% set hist = state_attr('sensor.splashy_daily_visits', 'hourly_histogram_30d') or [] %}
@@ -68,6 +98,7 @@ views:
             title: Visits per day (14 days)
             entities:
               - smartcat:splashy_visits
+              - smartcat:orren_visits
             stat_types: [change]
             period: day
             days_to_show: 14
@@ -76,6 +107,7 @@ views:
             title: Visits per week
             entities:
               - smartcat:splashy_visits
+              - smartcat:orren_visits
             stat_types: [change]
             period: week
             days_to_show: 365
@@ -84,6 +116,7 @@ views:
             title: Weight
             entities:
               - smartcat:splashy_weight
+              - smartcat:orren_weight
             stat_types: [mean]
             period: week
             days_to_show: 1460

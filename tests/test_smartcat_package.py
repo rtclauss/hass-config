@@ -85,7 +85,10 @@ def test_recovery_clears_the_same_tag_silently():
     assert automation["trigger"] == [
         {
             "trigger": "state",
-            "entity_id": ["binary_sensor.splashy_needs_attention"],
+            "entity_id": [
+                "binary_sensor.splashy_needs_attention",
+                "binary_sensor.orren_needs_attention",
+            ],
             "attribute": "kinds",
         }
     ]
@@ -141,6 +144,11 @@ def test_dashboard_is_registered_and_uses_smartcat_entities():
         "sensor.basement_great_room_basement_waste_drawer_full_forecast",
         "binary_sensor.smart_cat_new_cat_suspected",
         "smartcat:splashy_visits",
+        "sensor.orren_insight",
+        "binary_sensor.orren_needs_attention",
+        "sensor.orren_typical_weight",
+        "smartcat:orren_visits",
+        "smartcat:orren_weight",
     ):
         assert entity in text
 
@@ -152,6 +160,8 @@ def test_dashboard_avoids_whisker_pet_sensor_ids():
     text = DASHBOARD.read_text() + PACKAGE.read_text()
     assert "sensor.splashy_weight\n" not in text
     assert "sensor.splashy_visits_today" not in text
+    assert "sensor.orren_weight\n" not in text
+    assert "sensor.orren_visits_today" not in text
     assert "sensor.splashy_typical_weight" in text
     assert "sensor.splashy_daily_visits" in text
 
@@ -191,7 +201,7 @@ def test_visits_per_day_is_a_daily_statistics_graph():
     daily = next(c for c in cards if c.get("title") == "Visits per day (14 days)")
     assert daily["type"] == "statistics-graph"
     assert (daily["period"], daily["days_to_show"], daily["stat_types"]) == ("day", 14, ["change"])
-    assert daily["entities"] == ["smartcat:splashy_visits"]
+    assert daily["entities"] == ["smartcat:splashy_visits", "smartcat:orren_visits"]
 
 
 def test_new_cat_push_reads_the_trigger_snapshot():
