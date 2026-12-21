@@ -75,11 +75,15 @@ jobs:
       # sockets and replaces the event loop for every test it loads. Pinned to
       # the plugin release for the HA version the config check uses, and the
       # pylitterbot that version of the core Whisker integration requires.
+      # habluetooth is pinned to that HA version's package constraint: the
+      # plugin leaves it unpinned, and habluetooth 10 drops the
+      # util.recover_adapter the harness patches.
       - name: Run Smart Cat integration tests
         run: >-
           uv run --no-project --python "$(python -c 'import sys; print(sys.executable)')"
           --with pytest-homeassistant-custom-component==0.13.375
           --with pylitterbot==2025.6.5
+          --with habluetooth==7.1.2
           pytest -o asyncio_mode=auto -p no:cacheprovider tests/smartcat_ha
 
   allium-weed:
