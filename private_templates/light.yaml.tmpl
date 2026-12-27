@@ -1057,15 +1057,20 @@ automation:
             before: sunrise
             before_offset: "+0:10:00"
     action:
-      - action: script.house_transition
-        data:
-          mode: in_bed
-          reason: bed_occupancy_sustained
-          apply_lights: false
-          apply_security: false
-          apply_climate: false
-          apply_media: false
-          apply_trip_policy: false
+      - if:
+          - condition: state
+            entity_id: input_select.house_mode
+            state: night
+        then:
+          - action: script.house_transition
+            data:
+              mode: in_bed
+              reason: bed_occupancy_sustained
+              apply_lights: false
+              apply_security: false
+              apply_climate: false
+              apply_media: false
+              apply_trip_policy: false
       - action: script.lights_off_except
         data:
           exclude_lights:

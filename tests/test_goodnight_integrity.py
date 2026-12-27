@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 HOUSE_MODE_PATH = ROOT / "packages" / "house_mode.yaml"
@@ -179,6 +181,24 @@ def test_in_bed_turn_off_other_lights_marks_house_mode_before_dimming_the_rest_o
     assert "mode: in_bed" in block
     assert "reason: bed_occupancy_sustained" in block
     assert "script.lights_off_except" in block
+
+
+def test_sustained_bed_occupancy_only_changes_house_mode_from_night() -> None:
+    block = _automation_block(LIGHT_PATH, "in_bed_turn_off_other_lights")
+    automation, = yaml.safe_load(block)
+    transition, lights_off = automation["action"]
+
+    assert transition["if"] == [
+        {
+            "condition": "state",
+            "entity_id": "input_select.house_mode",
+            "state": "night",
+        }
+    ]
+    house_transition, = transition["then"]
+    assert house_transition["action"] == "script.house_transition"
+    assert house_transition["data"]["mode"] == "in_bed"
+    assert lights_off["action"] == "script.lights_off_except"
 
 
 def test_basement_lights_auto_on_respects_plex_basement_playback() -> None:
