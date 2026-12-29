@@ -200,7 +200,8 @@ function install() {
     if (location.hash === "#ui-insights" && hash !== location.hash) show();
     hash = location.hash;
     const page = route();
-    if (!page || dialog.open) { last = ""; return; }
+    if (!page) { last = ""; return; }
+    if (dialog.open) return;
     if (page === last && Date.now() - sampled < 60000) return;
     const fresh = read();
     if (!fresh.enabled) return;
