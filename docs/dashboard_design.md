@@ -92,6 +92,14 @@ decision without publishing personal histories or inventing interaction counts.
 Change favorite order deliberately with owner feedback; do not automatically
 reorder controls as usage or context changes.
 
+### 2026-12-29 · Owner feedback and rolling review
+
+The owner requested 30 days of UI observations, seasonal and situational
+recommendations, and a way to request additions. See [Dashboard review](ui_insights.md).
+Use owner feedback alongside observed activity. The suggested three-day threshold
+and seasonal prompts are proposals. Revisit them after a real trip and a season
+change. Never infer disinterest from missing samples or remove safety information.
+
 Use the existing context rules for sleep, departure, away, return, evening,
 morning, home, and unknown. The exact precedence and evidence contract live in
 [the implementation guide](calm_dashboard.md#reporting-contract) and the shared
