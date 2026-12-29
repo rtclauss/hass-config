@@ -75,7 +75,8 @@ export function observe(data, hass, kind, item, at) {
 }
 
 export function pageFor(hass, pathname) {
-  if (/^\/config\/(devices|entities)\/?$/.test(pathname)) return pathname.split("/").slice(1,3).join("/");
+  if (/^\/config\/(devices|entities)(?:\/dashboard)?\/?$/.test(pathname))
+    return pathname.split("/").slice(1,3).join("/");
   const device = pathname.match(/^\/config\/devices\/device\/([a-f0-9]{32})\/?$/i);
   if (device) return "Device/" + device[1];
   const [, panel, view = "default"] = pathname.split("/");

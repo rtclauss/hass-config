@@ -3,6 +3,7 @@ import {context, observe, prune, guidance, pageFor, initialData} from "../www/ui
 assert.equal(initialData().enabled,true);
 assert.equal(pageFor({}, "/config/entities"),"config/entities");
 assert.equal(pageFor({}, "/config/devices/"),"config/devices");
+assert.equal(pageFor({}, "/config/devices/dashboard"),"config/devices");
 const device = "a".repeat(32);
 assert.equal(pageFor({}, "/config/devices/device/"+device),"Device/"+device);
 assert.equal(pageFor({}, "/config/devices/device/private"),"");
