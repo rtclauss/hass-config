@@ -1,11 +1,20 @@
 # Dashboard review
 
-After deploying the tracked module and YAML resource together, reload Lovelace
-resources and refresh the client. Sign in as the HA owner on a private device.
+Deploy the tracked frontend module and configuration together. Validate and
+restart Core, then refresh the client. Collection starts automatically for
+the HA owner on each fresh browser profile, including shared devices signed
+in as owner. Use separate non-owner accounts on shared displays.
 Append `#ui-insights` to a dashboard URL (bookmark it) or press Alt/Option +
-Shift + U. Choose Start and close the dialog. Repeat on each browser or app.
+Shift + U. No per-device setup is required.
 Open the same review to pause, erase or see updated guidance. Erase before
-removing the resource and module. Reload resources and refresh to roll back.
+removing the module and frontend entry. Erase also pauses that browser.
+Validate, restart Core and refresh to roll back.
+
+Settings → Devices and Entities list visits and individual device pages
+are sampled. Opening more-info for a state-backed entity counts as Detail.
+Device registry IDs are resolved to names for display when available.
+Search strings, rows merely displayed, disabled entities without states,
+and registry edits are outside coverage.
 
 During an active input_boolean.trip choose Work, Curling or Personal and Save.
 Labels apply going forward and reset when trip state changes, potentially on

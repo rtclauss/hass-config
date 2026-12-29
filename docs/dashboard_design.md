@@ -96,6 +96,9 @@ reorder controls as usage or context changes.
 
 The owner requested 30 days of UI observations, seasonal and situational
 recommendations, and a way to request additions. See [Dashboard review](ui_insights.md).
+Owner requested automatic collection across owner clients. Reports and pause
+settings remain browser-local. Settings visits offer evidence of hard-to-find
+devices, but can also reflect administration. Ask before promoting them.
 Use owner feedback alongside observed activity. The suggested three-day threshold
 and seasonal prompts are proposals. Revisit them after a real trip and a season
 change. Never infer disinterest from missing samples or remove safety information.

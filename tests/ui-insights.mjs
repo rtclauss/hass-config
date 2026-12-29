@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import {context, observe, prune, guidance} from "../www/ui-insights.js";
+import {context, observe, prune, guidance, pageFor, initialData} from "../www/ui-insights.js";
+assert.equal(initialData().enabled,true);
+assert.equal(pageFor({}, "/config/entities"),"config/entities");
+assert.equal(pageFor({}, "/config/devices/"),"config/devices");
+const device = "a".repeat(32);
+assert.equal(pageFor({}, "/config/devices/device/"+device),"Device/"+device);
+assert.equal(pageFor({}, "/config/devices/device/private"),"");
+assert.equal(pageFor({}, "/config/users"),"");
+assert.equal(pageFor({panels:{home:{component_name:"lovelace"}}},"/home/rooms"),"home/rooms");
 const now = Date.UTC(2026,11,29,12);
 const day = 86400000;
 const hass = {user:{is_owner:false}, states:{

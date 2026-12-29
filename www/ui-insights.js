@@ -1,4 +1,4 @@
-// Owner-only Lovelace observations. No service calls or network transport.
+// Owner-only observations. No service calls or network transport.
 const DAY = 86400000;
 const trips = ["Unclassified", "Work", "Curling", "Personal"];
 
@@ -74,13 +74,26 @@ export function observe(data, hass, kind, item, at) {
   else data.rows.push({at, kind, item, tags, count: 1});
 }
 
+export function pageFor(hass, pathname) {
+  if (/^\/config\/(devices|entities)\/?$/.test(pathname)) return pathname.split("/").slice(1,3).join("/");
+  const device = pathname.match(/^\/config\/devices\/device\/([a-f0-9]{32})\/?$/i);
+  if (device) return "Device/" + device[1];
+  const [, panel, view = "default"] = pathname.split("/");
+  return hass?.panels?.[panel]?.component_name === "lovelace" &&
+    /^[a-z0-9_-]+$/i.test(view) ? panel + "/" + view : "";
+}
+
+export function initialData() {
+  return {rows: [], purpose: trips[0], notes: "", enabled: true};
+}
+
 function install() {
   const current = () => document.querySelector("home-assistant")?.hass;
   const owner = current().user.id;
   const key = "calm-insights-v1:" + owner;
   const read = () => {
     const data = prune(JSON.parse(localStorage.getItem(key) || "null") ??
-      {rows: [], purpose: trips[0], notes: "", enabled: false}, Date.now());
+      initialData(), Date.now());
     const trip = current()?.states["input_boolean.trip"];
     if (trip?.state !== "on" || data.cycle !== trip?.last_changed) data.purpose = trips[0];
     data.cycle = trip?.state === "on" ? trip.last_changed : undefined;
@@ -116,7 +129,11 @@ function install() {
     notes.value = data.notes;
     toggle.textContent = data.enabled ? "Pause" : "Start";
     dialog.querySelector("pre").textContent = (data.notes ? "Your requests\n" + data.notes + "\n" : "") +
-      (guidance(data.rows) || "No samples yet.");
+      (guidance(data.rows.map(row => {
+        if (!row.item.startsWith("Device/")) return row;
+        const device = current().devices?.[row.item.slice(7)];
+        return {...row, item: device?.name_by_user || device?.name || row.item};
+      })) || "No samples yet.");
     if (!dialog.open) dialog.showModal();
   }
   function update(change) {
@@ -131,7 +148,7 @@ function install() {
   toggle.onclick = () => { if (authorized()) update(true); };
   erase.onclick = () => {
     if (authorized() && confirm("Erase this browser’s observations and feedback?")) {
-      localStorage.removeItem(key);
+      save({...initialData(), enabled:false});
       show();
     }
   };
@@ -141,11 +158,7 @@ function install() {
     hash = "";
   };
   document.body.append(dialog);
-  const route = () => {
-    const [, panel, view = "default"] = location.pathname.split("/");
-    return current()?.panels?.[panel]?.component_name === "lovelace" &&
-      /^[a-z0-9_-]+$/i.test(view) ? panel + "/" + view : "";
-  };
+  const route = () => pageFor(current(), location.pathname);
   const authorized = () => current()?.user?.is_owner && current().user.id === owner;
   function record(kind, item) {
     if (!authorized() || document.hidden || dialog.open || !route()) return;
@@ -171,7 +184,8 @@ function install() {
     const config = card?.config ?? card?._config;
     const control = path.some(el => ["ha-switch","ha-slider","ha-control-slider"].includes(el.localName))
       || ["toggle","perform-action","call-service"].includes(config?.tap_action?.action);
-    record(control ? "Control" : "Tap", config?.entity);
+    const entity = config?.entity ?? path.find(el => el.stateObj?.entity_id)?.stateObj.entity_id;
+    record(control ? "Control" : "Tap", entity);
   });
   let last = "", sampled = 0, hash = "";
   function tick() {
@@ -208,7 +222,8 @@ function install() {
         }
       }
     }
-    scan(document.querySelector("home-assistant").shadowRoot);
+    if (current().panels?.[location.pathname.split("/")[1]]?.component_name === "lovelace")
+      scan(document.querySelector("home-assistant").shadowRoot);
     save(fresh);
   }
   const timer = setInterval(tick, 2000);
