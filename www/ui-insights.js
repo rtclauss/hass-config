@@ -1,4 +1,4 @@
-// Owner-only observations. No service calls or network transport.
+// Owner-only observations synced to the authenticated HA instance.
 const DAY = 86400000;
 const trips = ["Unclassified", "Work", "Curling", "Personal"];
 
@@ -88,10 +88,41 @@ export function initialData() {
   return {rows: [], purpose: trips[0], notes: "", enabled: true};
 }
 
+export function combined(clients, selected) {
+  return Object.entries(clients).filter(([id]) => !selected || id === selected)
+    .flatMap(([, client]) => client.rows);
+}
+
 function install() {
   const current = () => document.querySelector("home-assistant")?.hass;
   const owner = current().user.id;
   const key = "calm-insights-v1:" + owner;
+  const idKey = key + ":client";
+  if (!localStorage.getItem(idKey)) {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    localStorage.setItem(idKey, Array.from(bytes, b => b.toString(16).padStart(2,"0")).join(""));
+  }
+  const client = localStorage.getItem(idKey);
+  const defaultLabel = (/iPad|Tablet/i.test(navigator.userAgent) ? "Tablet" :
+    /Mobile/i.test(navigator.userAgent) ? "Phone" : "Browser") + " " + client.slice(0,5);
+  let pending, retry;
+  async function sync() {
+    if (!authorized() || localStorage.getItem(idKey) !== client) return;
+    const data = read();
+    if (!data.revision) save(data);
+    await current().callWS({type:"ui_insights/sync", client, revision:data.revision,
+      label:data.label || defaultLabel, notes:data.notes, rows:data.rows});
+  }
+  function schedule() {
+    if (pending) return;
+    pending = setTimeout(() => {
+      pending = null;
+      sync().catch(() => {
+        clearTimeout(retry);
+        retry = setTimeout(schedule, 30000);
+      });
+    }, 1500);
+  }
   const read = () => {
     const data = prune(JSON.parse(localStorage.getItem(key) || "null") ??
       initialData(), Date.now());
@@ -101,7 +132,11 @@ function install() {
     return data;
   };
   const save = data => {
-    try { localStorage.setItem(key, JSON.stringify(data)); }
+    try {
+      data.revision = Math.max(Date.now(), (data.revision || 0) + 1);
+      localStorage.setItem(key, JSON.stringify(data));
+      schedule();
+    }
     catch {
       clearInterval(timer);
       listeners.abort();
@@ -112,35 +147,70 @@ function install() {
   const dialog = document.createElement("dialog");
   dialog.style.cssText = "max-width:min(90vw,36rem);max-height:80dvh;overflow:auto;border:0;border-radius:16px;background:var(--card-background-color,Canvas);color:var(--primary-text-color,CanvasText)";
   dialog.innerHTML = `<h2>Dashboard review · 30 days</h2>
-    <p>Private browser on this device only. Counts overlap across contexts. Taps are attempts. Visibility samples are not proof of attention.</p>
+    <p>Owner report in Home Assistant. Counts overlap across contexts. Taps are attempts. Visibility samples are not proof of attention.</p>
+    <label>Report for <select id="scope"></select></label>
+    <p role="status"></p>
+    <label>This client’s name <input maxlength="64"></label><br>
     <label>Current trip purpose <select></select></label>
     <p><label>What should we add, keep or change? Include when it matters.
     <textarea maxlength="1500" rows="4" style="width:95%"></textarea></label></p>
     <button>Save</button> <button></button> <button>Erase</button> <button>Close</button>
     <pre style="white-space:pre-wrap;overflow-wrap:anywhere;font:inherit"></pre>`;
-  const select = dialog.querySelector("select");
+  const select = dialog.querySelector("select:not(#scope)");
+  const scope = dialog.querySelector("#scope");
+  const label = dialog.querySelector("input");
+  const status = dialog.querySelector("[role=status]");
   for (const name of trips) select.add(new Option(name, name));
   const notes = dialog.querySelector("textarea");
   const [commit, toggle, erase, close] = dialog.querySelectorAll("button");
-  for (const el of [select, commit, toggle, erase, close]) el.style.minHeight = "44px";
-  function show() {
+  for (const el of [scope, label, select, commit, toggle, erase, close]) el.style.minHeight = "44px";
+  let generation = 0;
+  async function show() {
+    const request = ++generation;
     const data = read();
+    label.value = data.label || defaultLabel;
     select.value = data.purpose;
     select.disabled = current().states["input_boolean.trip"]?.state !== "on";
     notes.value = data.notes;
-    toggle.textContent = data.enabled ? "Pause" : "Start";
-    dialog.querySelector("pre").textContent = (data.notes ? "Your requests\n" + data.notes + "\n" : "") +
-      (guidance(data.rows.map(row => {
+    toggle.textContent = data.enabled ? "Pause here" : "Start here";
+    erase.textContent = "Erase this client";
+    status.textContent = "Syncing with Home Assistant…";
+    dialog.querySelector("pre").textContent = "";
+    if (!dialog.open) dialog.showModal();
+    let clients;
+    try {
+      await sync();
+      if (!authorized()) return;
+      clients = await current().callWS({type:"ui_insights/report"});
+    } catch {
+      if (request !== generation) return;
+      status.textContent = "Sync unavailable. Showing this client only. Reopen to retry.";
+      clients = {[client]: {...data, label:label.value}};
+    }
+    if (!authorized() || request !== generation) return;
+    if (status.textContent.startsWith("Syncing")) status.textContent = "Synced · " + Object.keys(clients).length + " clients";
+    const previous = scope.value;
+    scope.replaceChildren(new Option("All devices",""));
+    for (const [id, entry] of Object.entries(clients))
+      scope.add(new Option(entry.label + (id === client ? " (here)" : ""),id));
+    if (Object.hasOwn(clients, previous)) scope.value = previous;
+    scope.onchange = () => {
+      const feedback = Object.entries(clients).filter(([id,c]) => c.notes && (!scope.value || scope.value === id))
+        .map(([,c]) => c.label + " · " + c.notes).join("\n");
+      dialog.querySelector("pre").textContent = feedback + "\n" +
+      (guidance(combined(clients, scope.value).map(row => {
         if (!row.item.startsWith("Device/")) return row;
         const device = current().devices?.[row.item.slice(7)];
         return {...row, item: device?.name_by_user || device?.name || row.item};
       })) || "No samples yet.");
-    if (!dialog.open) dialog.showModal();
+    };
+    scope.onchange();
   }
   function update(change) {
     const data = read();
     data.purpose = select.disabled ? trips[0] : select.value;
     data.notes = notes.value;
+    data.label = label.value.trim() || defaultLabel;
     if (change) data.enabled = !data.enabled;
     save(data);
     show();
@@ -149,7 +219,7 @@ function install() {
   toggle.onclick = () => { if (authorized()) update(true); };
   erase.onclick = () => {
     if (authorized() && confirm("Erase this browser’s observations and feedback?")) {
-      save({...initialData(), enabled:false});
+      save({...initialData(), revision:read().revision, enabled:false});
       show();
     }
   };
@@ -229,6 +299,7 @@ function install() {
     save(fresh);
   }
   const timer = setInterval(tick, 2000);
+  schedule();
   tick();
 }
 

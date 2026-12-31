@@ -1,6 +1,6 @@
 # Dashboard review
 
-Deploy the tracked frontend module and configuration together. Validate and
+Deploy the ui_insights custom integration, frontend module and configuration together. Validate and
 restart Core, then refresh the client. Collection starts automatically for
 the HA owner on each fresh browser profile, including shared devices signed
 in as owner. Use separate non-owner accounts on shared displays.
@@ -26,15 +26,22 @@ conditions, not intentions. A single month cannot establish yearly patterns.
 Write requests in the feedback box and Save, e.g. “During curling trips keep
 water visible and add a shortcut to pet care.” Requests stay above the report
 until edited or erased. Review after 30 days. Share selected findings and
-requests privately for design work. No automatic upload or dashboard edits.
+requests privately for design work. No automatic dashboard edits.
 
 ## Evidence and verification
 
 - Counts cover today and 29 prior UTC dates. Expired rows drop on read and
   are flushed on the next active collection or save. Paused or offline storage
   can retain expired records until then. Notes persist independently.
-- Data lives in origin-local browser storage, accessible to scripts on that
-  origin and anyone with access to the browser profile. No cross-device sync.
+- The owner-only ui_insights/sync WebSocket command replaces a client snapshot.
+  ui_insights/report returns the signed-in owner's snapshots. HA Store persists
+  them privately with hourly expiry. Include HA backups in your privacy plan.
+  Each browser profile/app and server origin has its own random ID. Name it
+  once with Save. All devices combines counts, with a per-client selector.
+  Feedback, pause, trip selection and erase apply to this client. Refresh
+  each client to migrate its previous history. Erase while online before
+  clearing site data or retiring a client. A new profile starts a new ID.
+  Local copies remain accessible to scripts on that origin and profile users.
   Concurrent tabs may overwrite samples. Avoid shared devices.
 - View counts sample foreground dashboard paths every two seconds. Detail
   counts more-info requests. Control counts recognizable control clicks,

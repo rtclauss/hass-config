@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import {combined} from "../www/ui-insights.js";
+const clients = {a:{rows:[1,2]}, b:{rows:[3]}};
+assert.deepEqual(combined(clients, ""), [1,2,3]);
+assert.deepEqual(combined(clients, "b"), [3]);
 import {context, observe, prune, guidance, pageFor, initialData} from "../www/ui-insights.js";
 assert.equal(initialData().enabled,true);
 assert.equal(pageFor({}, "/config/entities"),"config/entities");
